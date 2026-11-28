@@ -39,6 +39,38 @@ INSERT IGNORE INTO iot_location (id,name,local_gateway_url, local_gateway_topic)
         1,'DEFAULT','http://localhost:5001/$session_id$/$device$/$command$/$value$','/restapi/iot/local_gw'
         );
 
+/* Etagen und Raeume (docs/iot-room.md) */
+CREATE TABLE IF NOT EXISTS iot_floor(
+    id varchar(20) NOT NULL COMMENT 'Short name, e.g. EG',
+    name varchar(50) NOT NULL COMMENT 'Name, e.g. Erdgeschoss',
+    level int NOT NULL DEFAULT '0' COMMENT 'Order of the floors from bottom to top',
+    PRIMARY KEY(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
+INSERT IGNORE INTO iot_floor (id,name,level) VALUES ('KG','Keller',-1);
+INSERT IGNORE INTO iot_floor (id,name,level) VALUES ('EG','Erdgeschoss',0);
+INSERT IGNORE INTO iot_floor (id,name,level) VALUES ('OG','Obergeschoss',1);
+INSERT IGNORE INTO iot_floor (id,name,level) VALUES ('DG','Dachgeschoss',2);
+INSERT IGNORE INTO iot_floor (id,name,level) VALUES ('AUSSEN','Außen',99);
+
+CREATE TABLE IF NOT EXISTS iot_room(
+    id int NOT NULL AUTO_INCREMENT,
+    name varchar(50) NOT NULL COMMENT 'Name, e.g. Wohnzimmer',
+    location_id int NOT NULL DEFAULT '1' COMMENT 'Location references iot_location',
+    floor_id varchar(20) NULL COMMENT 'Floor references iot_floor',
+    created_on timestamp default CURRENT_TIMESTAMP NOT NULL,
+    PRIMARY KEY(id),
+    UNIQUE KEY(location_id, name),
+    FOREIGN KEY(location_id) REFERENCES iot_location(id),
+    FOREIGN KEY(floor_id) REFERENCES iot_floor(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
+/* System field of the restapi, otherwise only created by api_proc_prepare_api_tables() of the core install */
+ALTER TABLE iot_floor ADD COLUMN IF NOT EXISTS sys_row_id varchar(50) NOT NULL DEFAULT UUID();
+ALTER TABLE iot_floor ADD UNIQUE KEY IF NOT EXISTS unique_key_iot_floor_sys_row_id (sys_row_id);
+ALTER TABLE iot_room ADD COLUMN IF NOT EXISTS sys_row_id varchar(50) NOT NULL DEFAULT UUID();
+ALTER TABLE iot_room ADD UNIQUE KEY IF NOT EXISTS unique_key_iot_room_sys_row_id (sys_row_id);
+
 
 /* Aktoren */
 #DROP TABLE IF EXISTS iot_device_attribute_value;
@@ -116,6 +148,8 @@ ALTER TABLE iot_device ADD COLUMN IF NOT EXISTS version_available varchar(50) NU
 ALTER TABLE iot_device ADD COLUMN IF NOT EXISTS mac varchar(100) NULL AFTER address;
 ALTER TABLE iot_device ADD COLUMN IF NOT EXISTS host_name varchar(100) NULL AFTER address;
 ALTER TABLE iot_device ADD COLUMN IF NOT EXISTS notify smallint NOT NULL DEFAULT '-1' COMMENT 'Notify in case of watchdog errors';
+ALTER TABLE iot_device ADD COLUMN IF NOT EXISTS room_id int NULL COMMENT 'Room references iot_room';
+ALTER TABLE iot_device ADD CONSTRAINT fk_iot_device_room_id FOREIGN KEY IF NOT EXISTS (room_id) REFERENCES iot_room (id);
 
 CREATE TABLE IF NOT EXISTS iot_device_channel(
     id int NOT NULL AUTO_INCREMENT COMMENT 'Unique ID',
@@ -321,6 +355,8 @@ ALTER TABLE iot_sensor ADD COLUMN IF NOT EXISTS store_max_interval_sec int NULL 
 ALTER TABLE iot_sensor ADD COLUMN IF NOT EXISTS store_deadband decimal(10,4) NULL COMMENT 'Min. change to store immediately. NULL or 0=heartbeat only';
 ALTER TABLE iot_sensor ADD COLUMN IF NOT EXISTS store_last_value decimal(18,4) NULL COMMENT 'Last stored value (iot_sensor_throttle)';
 ALTER TABLE iot_sensor ADD COLUMN IF NOT EXISTS store_last_on datetime NULL COMMENT 'Last stored on (iot_sensor_throttle)';
+ALTER TABLE iot_sensor ADD COLUMN IF NOT EXISTS room_id int NULL COMMENT 'Room references iot_room';
+ALTER TABLE iot_sensor ADD CONSTRAINT fk_iot_sensor_room_id FOREIGN KEY IF NOT EXISTS (room_id) REFERENCES iot_room (id);
 
 CREATE TABLE IF NOT EXISTS iot_sensor_routing_status(
     id int NOT NULL,
@@ -701,6 +737,14 @@ INSERT IGNORE INTO api_table(id,alias,table_name,id_field_name,id_field_type,des
     VALUES
     (10030,'iot_notification','iot_notification','id','int','message',10000);
 
+INSERT IGNORE INTO api_table(id,alias,table_name,id_field_name,id_field_type,desc_field_name,solution_id)
+    VALUES
+    (10031,'iot_room','iot_room','id','int','name',10000);
+
+INSERT IGNORE INTO api_table(id,alias,table_name,id_field_name,id_field_type,desc_field_name,solution_id)
+    VALUES
+    (10032,'iot_floor','iot_floor','id','string','name',10000);
+
 
 INSERT IGNORE INTO api_table_field (table_id,label,name,type_id,control_config) VALUES(10017, 'ID','id','int','{"disabled": true}');
 INSERT IGNORE INTO api_table_field (table_id,label,name,type_id,control_config) VALUES(10017, 'Erstellt am','created_on','datetime','{"disabled": true}');
@@ -721,6 +765,7 @@ call api_proc_create_table_field_instance(10001,900, 'days_in_history','Messwert
 call api_proc_create_table_field_instance(10001,1000, 'auto_delete_sensor_data','Messwerte automatisch löschen','int',19,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10001,1100, 'watchdog_warning_sec','Watchdog in Sek.','int',14,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10001,1200, 'type_id','Typ','int',2,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10001,1250, 'room_id','Raum','int',2,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10001,1300, 'notify','Benachrichtigungen','int',19,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10001,1400, 'store_min_interval_sec','Speichern: Mindestabstand bei Änderung (Sek.)','int',14,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10001,1500, 'store_max_interval_sec','Speichern: spätestens nach (Sek.)','int',14,'{"disabled": false}', @out_value);
@@ -744,6 +789,7 @@ call api_proc_create_table_field_instance(10012,900, 'category','Kategorie','str
 call api_proc_create_table_field_instance(10012,1000, 'vendor_id','Hersteller','string',2,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10012,1100, 'status_id','Status','string',2,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10012,1200, 'location_id','Standort','int',2,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10012,1250, 'room_id','Raum','int',2,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10012,1300, 'icon','Icon','string',1,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10012,1400, 'created_on','Erstellt am','datetime',9,'{"disabled": true}', @out_value);
 call api_proc_create_table_field_instance(10012,1500, 'last_scan_on','Letzter Scan','datetime',9,'{"disabled": true}', @out_value);
@@ -834,6 +880,18 @@ call api_proc_create_table_field_instance(10030,700, 'sent_on','Gesendet am','da
 call api_proc_create_table_field_instance(10030,800, 'created_on','Erstellt am','datetime',9,'{"disabled": true}', @out_value);
 
 
+
+/* iot_room */
+call api_proc_create_table_field_instance(10031,100, 'id','ID','int',14,'{"disabled": true}', @out_value);
+call api_proc_create_table_field_instance(10031,200, 'name','Bezeichnung','string',1,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10031,300, 'location_id','Standort','int',2,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10031,400, 'floor_id','Etage','string',2,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10031,500, 'created_on','Erstellt am','datetime',9,'{"disabled": true}', @out_value);
+
+/* iot_floor */
+call api_proc_create_table_field_instance(10032,100, 'id','Kürzel','string',1,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10032,200, 'name','Bezeichnung','string',1,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10032,300, 'level','Reihenfolge','int',14,'{"disabled": false}', @out_value);
 
 /* iot_device_routing */
 call api_proc_create_table_field_instance(10017,100, 'id','ID','int',14,'{"disabled": true}', @out_value);
@@ -996,6 +1054,12 @@ INSERT IGNORE INTO api_group_permission (group_id,table_id,mode_create,mode_read
 INSERT IGNORE INTO api_group_permission (group_id,table_id,mode_create,mode_read,mode_update,solution_id)
     VALUES
     (10000,10030,-1,-1,-1,10000);
+INSERT IGNORE INTO api_group_permission (group_id,table_id,mode_create,mode_read,mode_update,solution_id)
+    VALUES
+    (10000,10031,0,-1,0,10000);
+INSERT IGNORE INTO api_group_permission (group_id,table_id,mode_create,mode_read,mode_update,solution_id)
+    VALUES
+    (10000,10032,0,-1,0,10000);
 
 
 
@@ -1094,6 +1158,12 @@ INSERT IGNORE INTO api_group_permission (group_id,table_id,mode_create,mode_read
 INSERT IGNORE INTO api_group_permission (group_id,table_id,mode_create,mode_read,mode_update,mode_delete,solution_id)
     VALUES
     (10001,10030,-1,-1,-1,-1,10000);
+INSERT IGNORE INTO api_group_permission (group_id,table_id,mode_create,mode_read,mode_update,mode_delete,solution_id)
+    VALUES
+    (10001,10031,-1,-1,-1,-1,10000);
+INSERT IGNORE INTO api_group_permission (group_id,table_id,mode_create,mode_read,mode_update,mode_delete,solution_id)
+    VALUES
+    (10001,10032,-1,-1,-1,-1,10000);
 
 
 
@@ -1230,6 +1300,12 @@ INSERT IGNORE INTO api_ui_app_nav_item(id, app_id,name,url,type_id,solution_id) 
 INSERT IGNORE INTO api_ui_app_nav_item(id, app_id,name,url,type_id,solution_id) VALUES (
 10018,10000,'Benachrichtigungen','/ui/v1.0/data/view/iot_notification/default',1,10000);
 
+INSERT IGNORE INTO api_ui_app_nav_item(id, app_id,name,url,type_id,solution_id) VALUES (
+10019,10000,'Räume','/ui/v1.0/data/view/iot_room/default',1,10000);
+
+INSERT IGNORE INTO api_ui_app_nav_item(id, app_id,name,url,type_id,solution_id) VALUES (
+10020,10000,'Etagen','/ui/v1.0/data/view/iot_floor/default',1,10000);
+
 
 INSERT IGNORE INTO api_mqtt_message_bus (id, topic, regex, alias, solution_id) VALUES (100000001, '+/rpc', '^shelly.*/rpc$', 'iot_shelly/',10000);
 UPDATE api_mqtt_message_bus SET regex='^shelly.*-[0-9a-z]{12,}\/rpc$' WHERE id=100000001 AND regex='^shelly.*/rpc$';
@@ -1253,11 +1329,13 @@ INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,soluti
     </orderby>
     <joins>
         <join type="left" table="iot_sensor_type" alias="st" condition="s.type_id=st.id"/>
+        <join type="left" table="iot_room" alias="r" condition="s.room_id=r.id"/>
     </joins>
     <select>
         <field name="id" table_alias="s" alias="id" header="ID"/>
         <field name="name" table_alias="st" header="Type"/>
         <field name="description" table_alias="s" header="Description"/>
+        <field name="name" table_alias="r" alias="room_name" header="Raum"/>
         <field name="last_value" table_alias="s" header="Value (current)"/>
         <field name="unit" table_alias="s" header="Unit"/>
         <field name="last_value_on" table_alias="s" header="Last value on"/>
@@ -1562,6 +1640,7 @@ INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,soluti
     </filter>
     <joins>
         <join type="inner" table="iot_device_status" alias="s" condition="s.id=d.status_id"/>
+        <join type="left" table="iot_room" alias="r" condition="d.room_id=r.id"/>
     </joins>
     <orderby>
         <field name="created_on" alias="d" sort="DESC"/>
@@ -1569,6 +1648,7 @@ INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,soluti
     <select>
         <field name="id" table_alias="d" alias="id" header="ID"/>
         <field name="name" table_alias="d" header="Name"/>
+        <field name="name" table_alias="r" alias="room_name" header="Raum"/>
         <field name="address" table_alias="d" header="Adresse"/>
         <field name="name" alias="status_name" table_alias="s" header="Status"/>
         <field name="class_id" table_alias="d" header="Geräte Klasse"/>
@@ -1751,3 +1831,68 @@ INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,soluti
         <field name="id" alias="n" sort="DESC"/>
     </orderby>
 </restapi>', '{"id": {},"created_on": {},"config_id": {},"status_id": {},"attempts": {},"sent_on": {},"message": {},"last_error": {}}');
+
+/* iot_room */
+INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,solution_id,fetch_xml) VALUES (
+10035,'LISTVIEW','default',10031,'id',10000,'<restapi type="select">
+    <table name="iot_room" alias="r"/>
+    <filter type="or">
+        <condition field="name" alias="r" value="$$query$$" operator="$$operator$$"/>
+    </filter>
+    <joins>
+        <join type="left" table="iot_floor" alias="f" condition="r.floor_id=f.id"/>
+        <join type="left" table="iot_location" alias="l" condition="r.location_id=l.id"/>
+    </joins>
+    <orderby>
+        <field name="name" alias="l" sort="ASC"/>
+        <field name="level" alias="f" sort="ASC"/>
+        <field name="name" alias="r" sort="ASC"/>
+    </orderby>
+    <select>
+        <field name="id" table_alias="r" alias="id" header="ID"/>
+        <field name="name" table_alias="r" alias="name" header="Raum"/>
+        <field name="name" table_alias="f" alias="floor_name" header="Etage"/>
+        <field name="name" table_alias="l" alias="location_name" header="Standort"/>
+    </select>
+</restapi>');
+
+INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,solution_id,fetch_xml) VALUES (
+10036,'SELECTVIEW','default',10031,'id',10000,'<restapi type="select">
+    <table name="iot_room" alias="r"/>
+    <orderby>
+        <field name="name" alias="r" sort="ASC"/>
+    </orderby>
+    <select>
+        <field name="id" table_alias="r" alias="id"/>
+        <field name="name" table_alias="r" alias="name"/>
+    </select>
+</restapi>');
+
+/* iot_floor */
+INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,solution_id,fetch_xml) VALUES (
+10037,'LISTVIEW','default',10032,'id',10000,'<restapi type="select">
+    <table name="iot_floor" alias="f"/>
+    <filter type="or">
+        <condition field="name" alias="f" value="$$query$$" operator="$$operator$$"/>
+    </filter>
+    <orderby>
+        <field name="level" alias="f" sort="ASC"/>
+    </orderby>
+    <select>
+        <field name="id" table_alias="f" alias="id" header="Kürzel"/>
+        <field name="name" table_alias="f" alias="name" header="Bezeichnung"/>
+        <field name="level" table_alias="f" alias="level" header="Reihenfolge"/>
+    </select>
+</restapi>');
+
+INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,solution_id,fetch_xml) VALUES (
+10038,'SELECTVIEW','default',10032,'id',10000,'<restapi type="select">
+    <table name="iot_floor" alias="f"/>
+    <orderby>
+        <field name="level" alias="f" sort="ASC"/>
+    </orderby>
+    <select>
+        <field name="id" table_alias="f" alias="id"/>
+        <field name="name" table_alias="f" alias="name"/>
+    </select>
+</restapi>');
