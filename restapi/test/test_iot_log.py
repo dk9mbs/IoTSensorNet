@@ -4,7 +4,9 @@ from core.database import CommandBuilderFactory
 from core.database import FetchXmlParser
 from config import CONFIG
 from core.appinfo import AppInfo
-from core.plugin import Plugin
+from core.plugin import Plugin, call_plugin
+from core.context import ContextProxy
+from services.plugin_api import PluginApi
 from services.database import DatabaseServices
 from core import log
 
@@ -12,6 +14,7 @@ from core import log
 class TestPluginExecution(unittest.TestCase):
     def setUp(self):
         AppInfo.init(__name__, CONFIG['default'])
+        Plugin.register_api(PluginApi)
         session_id=AppInfo.login("root","password")
         self.context=AppInfo.create_context(session_id)
 
@@ -23,7 +26,7 @@ class TestPluginExecution(unittest.TestCase):
         params={"data":
         {"node_name": {"value": "test", "value_old": None},
             "ip_address": {"value": "192.168.0.1", "value_old": None}, "source_id": {"value": "1", "value_old": None}   }}
-        execute(self.context, {}, params)
+        call_plugin(execute, self.context, {}, params)
 
 
         fetch=f"""

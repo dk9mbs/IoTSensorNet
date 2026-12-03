@@ -1192,6 +1192,9 @@ INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type
     VALUES (10000008,'iot_action_shelly_mqtt','iot_action_shelly_mqtt','execute','before',100,0,10000);
 
 INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
+    VALUES (10000021,'iot_action_dk9mbs_mqtt','iot_action_dk9mbs_mqtt','execute','before',100,0,10000);
+
+INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
     VALUES (10000009,'iot_plugin_shelly_sub_switsh_set','iot_shelly','mqtt_message','after',100,0,10000);
 
 INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)

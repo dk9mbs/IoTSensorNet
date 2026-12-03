@@ -1,25 +1,15 @@
-import iot_common
-from plugins.iot_endpoint_device import get_endpoint
-from core import log
-from core.appinfo import AppInfo
-from services.jinjatemplate import JinjaTemplate
-from core.jinjaenv import JinjaEnvironment
-from plugins.iot_action_device_switch import execute as execute_switch
+import iot_jinja
 
-logger=log.create_logger(__name__)
+#
+# $app_start: registers the Jinja functions and the device endpoints.
+# The endpoints are a second address for the action iot_action_device_switch
+# (also reachable as POST /api/v1.0/action/iot_action_device_switch).
+#
+def execute(context, plugin_context, params, api):
+    api.template.register_function('iot_get_numeric_sensor_value', iot_jinja.get_numeric_sensor_value)
+    api.template.register_function('iot_get_sensor_value', iot_jinja.get_sensor_value)
+    api.log.info("Init Iot jinja2 functions... done")
 
-
-def execute(context, plugin_context, params):
-    JinjaEnvironment.register_template_function('iot_get_numeric_sensor_value', iot_common.get_numeric_sensor_value)
-    JinjaEnvironment.register_template_function('iot_get_sensor_value', iot_common.get_sensor_value)
-    logger.info("Init Iot jinja2 functions... done")
-
-    AppInfo.get_api("solution").add_resource(get_endpoint(),"/iot/v1.0/device/<internal_device_id>/<value>/<command>", methods=['POST'])
-    AppInfo.get_api("solution").add_resource(get_endpoint(),"/iot/v1.0/device/<internal_device_id>/<value>/<port>/<command>", methods=['POST'])
-    logger.info("Add endpoint for control iot devices... done")
-
-
-
-
-
-
+    api.endpoint.register("/iot/v1.0/device/<device>/<value>/<command>", action="iot_action_device_switch", methods=['POST'])
+    api.endpoint.register("/iot/v1.0/device/<device>/<value>/<port>/<command>", action="iot_action_device_switch", methods=['POST'])
+    api.log.info("Add endpoint for control iot devices... done")

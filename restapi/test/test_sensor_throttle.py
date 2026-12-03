@@ -5,7 +5,9 @@ from unittest import mock
 from config import CONFIG
 from core.appinfo import AppInfo
 from core.fetchxmlparser import FetchXmlParser
-from core.plugin import Plugin
+from core.plugin import Plugin, call_plugin
+from core.context import ContextProxy
+from services.plugin_api import PluginApi
 from services.database import DatabaseServices
 
 import iot_sensor_throttle
@@ -50,6 +52,7 @@ class TestThrottleRule(unittest.TestCase):
 class TestThrottlePlugin(unittest.TestCase):
     def setUp(self):
         AppInfo.init(__name__, CONFIG['default'])
+        Plugin.register_api(PluginApi)
         session_id=AppInfo.login("root","password")
         self.context=AppInfo.create_context(session_id)
 
@@ -157,7 +160,7 @@ class TestThrottlePlugin(unittest.TestCase):
     def test_t7_not_a_number(self):
         plugin_context={"type": "before", "cancel": False}
         params={"data": {"sensor_id": {"value": SENSOR}, "sensor_value": {"value": "abc"}}}
-        iot_sensor_throttle.execute(self.context, plugin_context, params)
+        call_plugin(iot_sensor_throttle.execute, self.context, plugin_context, params)
         self.assertFalse(plugin_context['cancel'])
 
     def test_t8_exception_stores(self):

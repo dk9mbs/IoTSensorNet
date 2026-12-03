@@ -1,6 +1,8 @@
 import unittest
 
 from config import CONFIG
+from core.plugin import Plugin
+from services.plugin_api import PluginApi
 from core.appinfo import AppInfo
 from core.fetchxmlparser import FetchXmlParser, escape_xml_value
 from core.meta import read_table_meta, read_table_view_meta
@@ -22,6 +24,7 @@ DEVICE=f"{PREFIX}_device"
 class TestIotRoom(unittest.TestCase):
     def setUp(self):
         AppInfo.init(__name__, CONFIG['default'])
+        Plugin.register_api(PluginApi)
         session_id=AppInfo.login("root","password")
         self.context=AppInfo.create_context(session_id)
 

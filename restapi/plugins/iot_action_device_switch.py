@@ -1,52 +1,48 @@
-import datetime
-import requests
-import json
+from shared.model import iot_device, iot_device_routing
 
-import plugins.iot_action_gw
-import plugins.iot_action_shelly_mqtt
-import plugins.iot_action_dk9mbs_mqtt
+#
+# Action iot_action_device_switch: switches a device over the action of its
+# vendor. Also reachable as /iot/v1.0/device/<device>/<value>[/<port>]/<command>
+# (registered by iot_app_start).
+#
+# input: device (internal_device_id), value, command, optional port and session_id
+#
 
-from core.fetchxmlparser import FetchXmlParser
-from services.database import DatabaseServices
-from core import log, jsontools
-from shared.model import *
+# vendor -> action that switches the device (api_event_handler: publisher=<action>, event=execute)
+VENDOR_ACTIONS={
+    'tuya': 'iot_action_gw',
+    'shelly': 'iot_action_shelly_mqtt',
+    'dk9mbs': 'iot_action_dk9mbs_mqtt',
+}
 
-logger=log.create_logger(__name__)
-
-def __validate(params):
-    if 'input' not in params:
-        return False
-    if 'session_id' not in params['input']:
-        return False
-    if 'command' not in params['input']:
-        return False
-    if 'value' not in params['input']:
-        return False
-    if 'device' not in params['input']:
-        return False
-
-    return True
+REQUIRED=['device', 'value', 'command']
 
 def config():
     return {"raise_exception": True}
 
-def execute(context, plugin_context, params):
-    if not __validate(params):
-        logger.warning(f"Missings params")
-        return
+def execute(context, plugin_context, params, api):
+    input=params.get('input', {})
+    missing=[name for name in REQUIRED if name not in input]
+    if missing:
+        raise api.errors.BadRequest(f"Missing params: {', '.join(missing)}")
 
-    routing=iot_device_routing.objects(context).select().where(iot_device_routing.internal_device_id==params['input']['device']). \
+    if 'session_id' not in input or input['session_id']=="":
+        input['session_id']=context.get_session_id()
+    if 'port' not in input:
+        input['port']=0
+
+    routing=api.db.objects(iot_device_routing).select().where(iot_device_routing.internal_device_id==input['device']). \
         to_entity()
-
     if routing==None:
-        raise Exception(f"Routing not found for device: {params['input']['device']}")
-    device=iot_device.objects(context).select().where(iot_device.id==routing.external_device_id.value).to_entity()
+        raise api.errors.NotFound(f"Routing not found for device: {input['device']}")
 
-    #logger.info(f"Vendor: {device.vendor_id.value}")
-    if device.vendor_id.value=='tuya':
-        plugins.iot_action_gw.execute(context, plugin_context, params)
-    elif device.vendor_id.value=='shelly':
-        plugins.iot_action_shelly_mqtt.execute(context, plugin_context, params)
-    elif device.vendor_id.value=='dk9mbs':
-        plugins.iot_action_dk9mbs_mqtt.execute(context, plugin_context, params)
+    device=api.db.objects(iot_device).select().where(iot_device.id==routing.external_device_id.value).to_entity()
+    if device==None:
+        raise api.errors.NotFound(f"Device not found: {routing.external_device_id.value}")
 
+    action=VENDOR_ACTIONS.get(device.vendor_id.value)
+    if action==None:
+        raise api.errors.BadRequest(f"Vendor not supported: {device.vendor_id.value}")
+
+    output=api.action.call(action, input)
+    params['output'].update(output or {})

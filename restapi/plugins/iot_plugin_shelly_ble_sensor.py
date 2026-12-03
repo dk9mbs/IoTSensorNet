@@ -1,13 +1,8 @@
-import datetime
-import json
+from shared.model import iot_sensor_data
 
-from core.fetchxmlparser import FetchXmlParser
-from services.database import DatabaseServices
-from core import log
-from shared.model import *
-from services.mqtt_client import MqttClient
-
-logger=log.create_logger(__name__)
+#
+# mqtt_message iot_shelly_ble_events: humidity and temperature of a Shelly BLE sensor.
+#
 
 def _validate(params):
     if 'data' not in params:
@@ -18,35 +13,25 @@ def _validate(params):
         return False
     return True
 
-def execute(context, plugin_context, params):
+def _insert(api, sensor_id, value):
+    sensor_data=iot_sensor_data()
+    sensor_data.sensor_id.value=sensor_id
+    sensor_data.sensor_namespace.value='shelly.ble'
+    sensor_data.sensor_value.value=value
+    api.db.insert(sensor_data)
+
+def execute(context, plugin_context, params, api):
     if not _validate(params):
-        logger.warning(f"Missings params {params}")
+        api.log.warning(f"Missings params {params}")
         return
 
     addr=params['data']['addr']
-    humidity=None
-    temperature=None
+    service_data=params['data']['service_data']
 
-    if 'humidity' in params['data']['service_data']:
-        humidity=params['data']['service_data']['humidity']
-        logger.info(f"Rel. Luftfeuchtigkeit in %: {humidity} {addr}")
+    if service_data.get('humidity')!=None:
+        api.log.info(f"Rel. Luftfeuchtigkeit in %: {service_data['humidity']} {addr}")
+        _insert(api, f"{addr}.hum", service_data['humidity'])
 
-    if 'temperature' in params['data']['service_data']:
-        temperature=params['data']['service_data']['temperature']
-        logger.info(f"Temperatur in c°: {temperature} {addr}")
-
-    if humidity!=None:
-        sensor_data=iot_sensor_data()
-        sensor_data.sensor_id.value=f"{addr}.hum"
-        sensor_data.sensor_namespace.value='shelly.ble'
-        sensor_data.sensor_value.value=humidity
-        sensor_data.insert(context)
-
-    if temperature!=None:
-        sensor_data=iot_sensor_data()
-        sensor_data.sensor_id.value=f"{addr}.temp"
-        sensor_data.sensor_namespace.value='shelly.ble'
-        sensor_data.sensor_value.value=temperature
-        sensor_data.insert(context)
-
-
+    if service_data.get('temperature')!=None:
+        api.log.info(f"Temperatur in c°: {service_data['temperature']} {addr}")
+        _insert(api, f"{addr}.temp", service_data['temperature'])

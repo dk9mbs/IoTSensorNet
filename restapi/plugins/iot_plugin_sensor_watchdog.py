@@ -1,20 +1,11 @@
-import datetime
+#
+# $timer_every_minute: creates an alert (action api_create_alert of restapi)
+# if sensors with notify set have not sent a value for 10 minutes.
+#
 
-from core.fetchxmlparser import FetchXmlParser
-from core import log
-from services.database import DatabaseServices
-from services.activity import Activity
-
-logger=log.create_logger(__name__)
-
-def _validate(params):
+def execute(context, plugin_context, params, api):
     if 'input' not in params:
-        return False
-    return True
-
-def execute(context, plugin_context, params):
-    if not _validate(params):
-        logger.warning(f"Missings params")
+        api.log.warning(f"Missings params")
         return
 
     fetch=f"""
@@ -35,11 +26,9 @@ def execute(context, plugin_context, params):
         </filter>
     </restapi>
     """
-
-    fetchparser=FetchXmlParser(fetch, context)
-    rs=DatabaseServices.exec(fetchparser, context, run_as_system=True, fetch_mode=0)
+    rs=api.db.fetchxml(fetch, run_as_system=True, fetch_mode=0)
 
     if not rs.get_eof():
-        tools=Activity(context)
-        tools.create_alert_if_not_exists("IOT Sensor Fehler (Watchdog)", 
-            "Ein oder mehrere Sensoren liefern keine Messwerte!", "iot-sensor-watchdog-error", 1)
+        api.action.call("api_create_alert", {"subject": "IOT Sensor Fehler (Watchdog)",
+            "msg_text": "Ein oder mehrere Sensoren liefern keine Messwerte!",
+            "tag": "iot-sensor-watchdog-error", "status_id": 1})

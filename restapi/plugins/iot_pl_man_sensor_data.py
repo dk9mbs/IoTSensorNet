@@ -1,48 +1,37 @@
-import datetime
+#
+# after iot_manual_sensor_data/insert (async): copies a manually entered value
+# to iot_sensor_data and marks the row as done (status_id 20).
+#
 
-from core.fetchxmlparser import FetchXmlParser
-from services.database import DatabaseServices
-from core import log
-
-logger=log.create_logger(__name__)
-
-def __validate(params):
+def _validate(params):
     if 'data' not in params:
         return False
-    if 'value' not in params['data']:
-        return False
-    if 'id' not in params['data']:
-        return False
-    if 'external_sensor_id' not in params['data']:
-        return False
+    for name in ['value', 'id', 'external_sensor_id']:
+        if name not in params['data']:
+            return False
 
     return True
 
-def execute(context, plugin_context, params):
-    if not __validate(params):
-        logger.warning(f"Missings params {params}")
+def execute(context, plugin_context, params, api):
+    if not _validate(params):
+        api.log.warning(f"Missings params {params}")
         return
 
-    print(params)
     value=params['data']['value']['value']
     external_sensor_id=params['data']['external_sensor_id']['value']
     id=params['data']['id']['value']
-    now=datetime.datetime.now()
 
     fetch=f"""
     <restapi type="insert">
         <table name="iot_sensor_data"/>
         <fields>
-            <field name="sensor_id" value="{external_sensor_id}"/>
+            <field name="sensor_id" value="{api.db.escape(external_sensor_id)}"/>
             <field name="sensor_namespace" value="manual"/>
-            <field name="sensor_value" value="{value}"/>
+            <field name="sensor_value" value="{api.db.escape(value)}"/>
         </fields>
     </restapi>
     """
-
-    fetchparser=FetchXmlParser(fetch, context)
-    DatabaseServices.exec(fetchparser, context, run_as_system=True)
-
+    api.db.fetchxml(fetch, run_as_system=True)
 
     fetch=f"""
     <restapi type="update">
@@ -51,10 +40,8 @@ def execute(context, plugin_context, params):
             <field name="status_id" value="20"/>
         </fields>
         <filter>
-            <condition field="id" value="{id}"/>
+            <condition field="id" value="{api.db.escape(id)}"/>
         </filter>
     </restapi>
     """
-
-    fetchparser=FetchXmlParser(fetch, context)
-    DatabaseServices.exec(fetchparser, context, run_as_system=True)
+    api.db.fetchxml(fetch, run_as_system=True)

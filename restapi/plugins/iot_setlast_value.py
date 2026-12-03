@@ -1,10 +1,8 @@
 import datetime
 
-from core.fetchxmlparser import FetchXmlParser
-from services.database import DatabaseServices
-from core import log
-
-logger=log.create_logger(__name__)
+#
+# before iot_sensor_data/insert: sets last_value and last_value_on of the sensor.
+#
 
 def _validate(params):
     if 'data' not in params:
@@ -16,9 +14,9 @@ def _validate(params):
 
     return True
 
-def execute(context, plugin_context, params):
+def execute(context, plugin_context, params, api):
     if not _validate(params):
-        logger.warning(f"Missings params")
+        api.log.warning(f"Missings params")
         return
 
     value=params['data']['sensor_value']['value']
@@ -29,14 +27,12 @@ def execute(context, plugin_context, params):
     <restapi type="update">
         <table name="iot_sensor"/>
         <fields>
-            <field name="last_value" value="{value}"/>
-            <field name="last_value_on" value="{now}"/>
+            <field name="last_value" value="{api.db.escape(value)}"/>
+            <field name="last_value_on" value="{api.db.escape(now)}"/>
         </fields>
         <filter>
-            <condition field="id" value="{sensor_id}"/>
+            <condition field="id" value="{api.db.escape(sensor_id)}"/>
         </filter>
     </restapi>
     """
-
-    fetchparser=FetchXmlParser(fetch, context)
-    DatabaseServices.exec(fetchparser, context, run_as_system=True)
+    api.db.fetchxml(fetch, run_as_system=True)
