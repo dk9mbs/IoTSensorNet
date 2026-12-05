@@ -9,7 +9,6 @@ from services.plugin_api import PluginApi
 
 import iot_action_device_switch
 import iot_common
-import iot_jinja
 from shared.model import iot_device, iot_device_routing, iot_sensor
 
 DEVICE="test_pluginapi_dev"
@@ -83,7 +82,7 @@ class TestIotPluginApi(unittest.TestCase):
         self.assertEqual(topic, f"{DEVICE}/rpc")
         self.assertIn('"on": true', payload)
 
-    def test_jinja_with_context_and_api(self):
+    def test_jinja_functions(self):
         sensor=iot_sensor()
         sensor.id.value=SENSOR
         sensor.alias.value=SENSOR
@@ -91,10 +90,19 @@ class TestIotPluginApi(unittest.TestCase):
         sensor.last_value.value=21.5
         self.api.db.insert(sensor)
 
-        # portal pages pass the real context, iot_action_display the facade
-        self.assertEqual(iot_jinja.get_numeric_sensor_value(self.context, SENSOR, "last_value", "{:.1f}", -9), "21.5")
-        self.assertEqual(iot_jinja.get_numeric_sensor_value(self.api, SENSOR, "last_value", "{:.1f}", -9), "21.5")
-        self.assertEqual(iot_jinja.get_numeric_sensor_value(self.context, "does_not_exist", "last_value", "{:.1f}", -9), -9)
+        # registered like iot_app_start, called with the variable api of the template
+        from core.jinjaenv import JinjaEnvironment
+        JinjaEnvironment.register_template_function('iot_get_numeric_sensor_value', iot_common.get_numeric_sensor_value)
+        JinjaEnvironment.register_template_function('iot_get_sensor_value', iot_common.get_sensor_value)
+        try:
+            template=self.api.template.from_string(
+                "{{ iot_get_numeric_sensor_value(api, '"+SENSOR+"', 'last_value', '{:.1f}', -9) }}|"
+                "{{ iot_get_numeric_sensor_value(api, 'does_not_exist', 'last_value', '{:.1f}', -9) }}|"
+                "{{ iot_get_sensor_value(api, '"+SENSOR+"', 'description') }}")
+            self.assertEqual(template.render(), f"21.5|-9|{SENSOR}")
+        finally:
+            del JinjaEnvironment._template_functions['iot_get_numeric_sensor_value']
+            del JinjaEnvironment._template_functions['iot_get_sensor_value']
 
     def test_jinja_field_name_checked(self):
         with self.assertRaises(self.api.errors.BadRequest):
