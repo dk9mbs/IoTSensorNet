@@ -158,21 +158,46 @@ Prüfung beim Speichern (`iot_rule_validate`): `action_point` muss die Fähigkei
 
 ### 5.3 Ablauf: Taster → Licht
 
-1. Shelly „Taster Flur“ meldet `single_push`. Das Plugin schreibt `last_event` und `actual_on` an Punkt 1.
-2. Das Plugin am Istwert ruft die Regel-Engine: Punkt 1, Ereignis `single_push`.
-3. Die Engine findet Regel 1 (`toggle` auf Licht Flur). Istwert Licht Flur ist `off`, also schreibt sie Sollwert `on`.
-4. Das Plugin am Sollwert sieht Soll `on` ≠ Ist `off` und schickt `Switch.Set` an den Shelly.
-5. Der Shelly schaltet und meldet `on`. Istwert von Licht Flur wird `on`.
-6. Angleichen: Sollwert ist schon `on`, es passiert nichts.
-7. Die Engine läuft für Licht Flur (`off` → `on`) und findet Regel 3: Sollwert Licht Treppe `on`, weiter wie ab Schritt 4.
+Beim Taster läuft die Regel-Engine **sofort**. Der Tastendruck ist selbst die Rückmeldung eines Geräts, also das Gegenstück zum Istwert. Einen Sollwert hat ein Taster nicht, man kann ihn nicht schalten.
 
-### 5.4 Ablauf: Schalten in der Shelly-App
+Beispiel: „Taster Flur“ wird gedrückt, „Licht Flur“ ist aus.
+
+1. Der Shelly des Tasters schaltet nichts (Modus „detached“, 3.1). Er meldet nur das Ereignis `single_push` über MQTT.
+2. Das Taster-Plugin schreibt `last_event = single_push` und `actual_on` an Punkt 1 („Taster Flur“).
+3. Das Plugin am Istwert ruft die Regel-Engine: Punkt 1, Ereignis `single_push`.
+4. Die Engine findet Regel 1 (`toggle` auf Licht Flur). Istwert Licht Flur ist `off`, also schreibt sie Sollwert `on`.
+5. Ab hier ist es derselbe Weg wie beim Schalten über die UI (5.4): Das Plugin am Sollwert sieht Soll `on` ≠ Ist `off` und schickt `Switch.Set` an den Licht-Shelly.
+6. Der Licht-Shelly schaltet und meldet `on`. Istwert von Licht Flur wird `on`.
+7. Angleichen: Sollwert ist schon `on`, es passiert nichts.
+8. Die Engine läuft für Licht Flur (`off` → `on`) und findet Regel 3: Sollwert Licht Treppe `on`, weiter wie ab Schritt 5.
+
+**Zweimal drücken:** Die Engine läuft auch zweimal, obwohl das Ereignis beide Male `single_push` heißt. Bei Tastern zählt jedes Ereignis, nicht nur eine Änderung (5.2, 5). Der zweite Druck schaltet das Licht über `toggle` wieder aus.
+
+### 5.4 Ablauf: Schalten über die UI
+
+Beispiel: In der UI wird der Sollwert von „Licht Flur“ auf `on` gesetzt, die Lampe ist aus.
+
+1. Die UI schreibt den Sollwert `on`. Das Plugin am Sollwert sieht Soll `on` ≠ Ist `off` und schickt den Befehl an den Shelly. **Die Regel-Engine läuft nicht**, der Sollwert löst nie Regeln aus.
+2. Der Shelly schaltet und meldet `on`. Istwert von Licht Flur wird `on`.
+3. Angleichen: Sollwert ist schon `on`, es passiert nichts.
+4. Jetzt läuft die Regel-Engine für Licht Flur (`off` → `on`) und prüft nur Regeln mit Auslöser „Licht Flur“, z. B. Regel 3.
+
+Ist die Lampe schon an, wird nichts gesendet und keine Regel ausgelöst. Antwortet die Lampe nicht, laufen auch keine Regeln, und der Sollwert zeigt, dass der Befehl nicht angekommen ist (5.2, 4).
+
+**Taster und UI im Vergleich:**
+
+| | Was passiert zuerst | Regel-Engine |
+|---|---|---|
+| UI | Sollwert der Lampe wird geschrieben | erst nach der Rückmeldung der Lampe |
+| Taster | Ereignis des Tasters kommt an | sofort für den Taster, danach noch einmal nach der Rückmeldung der Lampe |
+
+### 5.5 Ablauf: Schalten in der Shelly-App
 
 1. Der Shelly schaltet durch die App und meldet `on`. Istwert von Licht Flur wird `on`.
 2. Angleichen: Sollwert wird `on`. Soll = Ist, also wird nichts gesendet.
-3. Die Engine läuft für Licht Flur (`off` → `on`), genau wie in 5.3 Schritt 7.
+3. Die Engine läuft für Licht Flur (`off` → `on`), genau wie in 5.4 Schritt 4.
 
-### 5.5 Bekannte Grenzen
+### 5.6 Bekannte Grenzen
 
 - **Alte Statusmeldung zwischen Befehl und Schalten:** Kommt eine ältere Meldung an, nachdem der Befehl gesendet, aber bevor das Gerät geschaltet hat, setzt das Angleichen den Sollwert kurz zurück. Der Befehl ist trotzdem unterwegs, die nächste Meldung stellt beides richtig.
 - **Rollback nach dem Senden:** Wird die Transaktion nach dem Senden zurückgerollt, ist der Befehl schon beim Gerät. Die Rückmeldung gleicht den Sollwert wieder an.
@@ -274,7 +299,7 @@ Nächste freie ID am 19.12.2026: 10000052.
 - Sollwert ≠ Istwert sendet genau einen Befehl, Sollwert = Istwert sendet nichts
 - Regel-Engine: Auswahl über `trigger_point_id`, `trigger_value`, `toggle` vom Istwert aus
 - Taster: gleiches Ereignis zweimal löst zweimal aus
-- Ablauf 5.3 und 5.4 von Anfang bis Ende mit nachgespielten MQTT-Meldungen
+- Abläufe 5.3 bis 5.5 von Anfang bis Ende mit nachgespielten MQTT-Meldungen
 - `iot_rule_validate`: ungültige Aktion, gleicher Punkt, falsche Fähigkeit
 
 Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
