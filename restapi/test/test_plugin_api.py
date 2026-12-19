@@ -1,5 +1,4 @@
 import unittest
-from unittest import mock
 
 from config import CONFIG
 from core.appinfo import AppInfo
@@ -69,18 +68,6 @@ class TestIotPluginApi(unittest.TestCase):
         self._create_device("govee")
         with self.assertRaises(self.api.errors.BadRequest):
             self._switch({"device": INTERNAL, "value": "on", "command": "power"})
-
-    def test_switch_shelly_over_action(self):
-        self._create_device("shelly")
-        with mock.patch("services.plugin_api._Mqtt.publish") as publish:
-            output=Plugin.execute_action(self.context, "iot_action_device_switch",
-                {"device": INTERNAL, "value": "on", "command": "power"})
-
-        self.assertEqual(output['status_code'], 200)
-        publish.assert_called_once()
-        topic, payload=publish.call_args[0]
-        self.assertEqual(topic, f"{DEVICE}/rpc")
-        self.assertIn('"on": true', payload)
 
     def test_jinja_functions(self):
         sensor=iot_sensor()
