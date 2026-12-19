@@ -128,6 +128,8 @@ Das gilt für jede Instanz, auf der die Lösung installiert ist. Dort empfängt 
 | `actual_value` | varchar(50) | nein | Istwert, schreibt nur das Gerät (über Plugins, 6) |
 | `actual_on` | datetime | nein | Zeitpunkt des Istwerts |
 | `last_event` | varchar(50) | nein | nur `button`: letztes Ereignis, z. B. `single_push` |
+| `ack_state` | varchar(10) | nein | Bestätigung des Sollwerts: `ack`, `pending`, `nack`, leer ohne Sollwert (4.4) |
+| `ack_on` | datetime | nein | seit wann `ack_state` gilt |
 | `is_enabled` | smallint | ja, Default -1 | `0`: Datenpunkt wird nicht aktualisiert und löst nichts aus |
 
 **Herkunft:** Genau eine Herkunft ist gefüllt: `device_id` + `channel`, `sensor_id` oder `iob_state`. Ein Gerätetausch ändert nur die Herkunft, Regeln und UI bleiben gleich. Eine Herkunft darf nur einem Datenpunkt zugeordnet sein (eindeutiger Schlüssel je Herkunft).
@@ -153,17 +155,19 @@ Das gilt für jede Instanz, auf der die Lösung installiert ist. Dort empfängt 
 
 Sie stehen in `iot_datapoint_capability` mit `is_enabled=0` (4.3). In dieser Stufe lehnt `iot_rule_validate` sie als `action_datapoint` ab, und `send` kennt nur `switch`.
 
-**Schreibrechte:** `target_value` schreibt die restapi (Regeln, UI, MCP mit `update_record`). `actual_value`, `actual_on` und `last_event` schreiben nur die Plugins aus 6.1. Im Formular sind sie `disabled`.
+**Schreibrechte:** `target_value` schreibt die restapi (Regeln, UI, MCP mit `update_record`). `actual_value`, `actual_on` und `last_event` schreiben nur die Plugins aus 6.1, `ack_state` und `ack_on` nur die Plugins aus 6.2 und 6.4. Im Formular sind sie `disabled`.
 
 Beispiele:
 
-| id | name | capability | Herkunft | target_value | actual_value | last_event |
-|---|---|---|---|---|---|---|
-| 1 | Taster Flur | `button` | `shellyplusi4-…`, Eingang `0` | | | `single_push` |
-| 2 | Licht Flur | `switch` | `shellyplus1pm-…`, Kanal `0` | `on` | `on` | |
-| 3 | Bewegung Flur | `sensor` | `iot_sensor` `shellyblumotion-…` | | `1` | |
-| 4 | Licht Treppe | `switch` | `shellyplus2pm-…`, Kanal `1` | `off` | `off` | |
-| 5 | Licht Wohnzimmer Govee | `switch` | ioBroker `govee.0.H6159_A1B2.power` | `on` | `on` | |
+| id | name | capability | Herkunft | target_value | actual_value | ack_state | last_event |
+|---|---|---|---|---|---|---|---|
+| 1 | Taster Flur | `button` | `shellyplusi4-…`, Eingang `0` | | | | `single_push` |
+| 2 | Licht Flur | `switch` | `shellyplus1pm-…`, Kanal `0` | `on` | `on` | `ack` | |
+| 3 | Bewegung Flur | `sensor` | `iot_sensor` `shellyblumotion-…` | | `1` | | |
+| 4 | Licht Treppe | `switch` | `shellyplus2pm-…`, Kanal `1` | `on` | `off` | `pending` | |
+| 5 | Licht Wohnzimmer Govee | `switch` | ioBroker `govee.0.H6159_A1B2.power` | `on` | `off` | `nack` | |
+
+Datenpunkt 4: Befehl gesendet, der Shelly hat noch nicht bestätigt. Datenpunkt 5: Govee hat innerhalb der Wartezeit nicht bestätigt.
 
 ### 4.2 Neue Tabelle `iot_rule` (Regeln)
 
@@ -214,6 +218,21 @@ Startwerte (`INSERT IGNORE`):
 - **Später freischalten:** `dimmer`, `color` und `cover` werden mit der Umsetzung (13) auf `is_enabled=-1` gesetzt. Das Datenmodell ändert sich dafür nicht.
 - **Werte je Fähigkeit** stehen in 4.1, nicht in der Tabelle: Wie ein Wert aussieht, legt der Code für Senden und Istwert fest.
 
+
+### 4.4 Bestätigung des Sollwerts (`ack_state`)
+
+`ack_state` zeigt, ob das Gerät den Sollwert übernommen hat. Es gilt nur für Datenpunkte mit Sollwert (`switch`), bei `button` und `sensor` bleibt es leer.
+
+| Wert | Bedeutung | gesetzt von |
+|---|---|---|
+| `ack` | Gerät hat bestätigt, Soll = Ist | `iot_datapoint_after_update`: Istwert gleich Sollwert, Sollwert an den Istwert angeglichen, oder neuer Sollwert gleich Istwert (nichts zu senden) |
+| `pending` | Befehl gesendet, Bestätigung steht aus | `iot_datapoint_after_update` nach dem Senden |
+| `nack` | keine Bestätigung | `iot_datapoint_after_update`, wenn das Senden fehlschlägt (z. B. Broker nicht erreichbar); `iot_datapoint_ack_timeout`, wenn `pending` länger als die Wartezeit steht (6.4) |
+
+- **Wartezeit:** Einstellung `iot.datapoint.ack_timeout_sec` (`api_setting`, Vorgabe 30). Die Prüfung läuft einmal pro Minute, ein `nack` erscheint deshalb bis zu etwa eineinhalb Minuten nach dem Senden.
+- **Späte Bestätigung:** Kommt der Istwert nach einem `nack` doch noch, wird `ack_state` wieder `ack`.
+- **Nur Anzeige:** Bei `nack` wird nicht neu gesendet, kein Alarm ausgelöst und keine Regel gestartet (13).
+- **`ack_on`** wird bei jedem Wechsel von `ack_state` auf die aktuelle Zeit gesetzt.
 ## 5. Mechanik: Soll und Ist
 
 ### 5.1 Grundsatz
@@ -230,7 +249,7 @@ Startwerte (`INSERT IGNORE`):
 1. **Gesendet wird nur bei Soll ≠ Ist.** Das Plugin am Sollwert schickt den Befehl nur, wenn der neue Sollwert vom aktuellen Istwert abweicht.
 2. **Angleichen nach jeder Rückmeldung.** Ändert sich der Istwert, setzt das Plugin am Istwert den Sollwert auf denselben Wert, falls er abweicht. Weil danach Soll = Ist gilt, wird dabei nichts gesendet. So gleicht sich auch ein Schalten aus der Shelly-App oder ioBroker aus.
 3. **`toggle` rechnet vom Istwert aus.** Die Regel schreibt `Soll = on`, wenn der Istwert `off` ist, sonst `off`.
-4. **Soll ≠ Ist über längere Zeit heißt: Befehl nicht angekommen.** Das Gerät ist z. B. offline. In dieser Stufe nur sichtbar in der Tabelle, ein Alarm ist ein Folgethema.
+4. **Soll ≠ Ist über längere Zeit heißt: Befehl nicht angekommen.** Das Gerät ist z. B. offline. Sichtbar als `ack_state = nack` (4.4), ein Alarm ist ein Folgethema.
 5. **Regeln prüfen nur bei echter Änderung.** Die Engine läuft, wenn sich der Istwert ändert, nicht bei jeder Statusmeldung mit gleichem Wert. Ausnahme `button`: Jedes Ereignis löst aus, auch zweimal dasselbe.
 
 ### 5.3 Ablauf: Taster → Licht
@@ -320,11 +339,12 @@ Ein Plugin genügt: `iot_datapoint_after_update` (`iot_datapoint` / `update` / `
 
 | Feld im Update | macht |
 |---|---|
-| `actual_value` | Ist `old_value` ≠ `value`: Sollwert angleichen (5.2, 2), dann Aktion `iot_rule_execute` mit `old` und `new` |
+| `actual_value` | Ist `old_value` ≠ `value`: Sollwert angleichen (5.2, 2) und `ack_state = ack`, dann Aktion `iot_rule_execute` mit `old` und `new` |
 | `last_event` | immer Aktion `iot_rule_execute` mit `event` |
-| `target_value` | Datenpunkt lesen, ist der Sollwert ≠ Istwert: `iot_lib_datapoint.send(api, datenpunkt, wert)` |
+| `target_value` | Datenpunkt lesen. Sollwert ≠ Istwert: `iot_lib_datapoint.send(api, datenpunkt, wert)`, danach `ack_state = pending`, bei einem Fehler beim Senden `nack`. Sollwert = Istwert: `ack_state = ack` |
 
 - **Sollwert:** Verglichen wird mit dem gespeicherten Istwert, nicht mit dem alten Sollwert. Das braucht kein `old_value` und klappt deshalb auch, wenn ein Update mehrere Datenpunkte ändert (dann je Datenpunkt aus `affected_record_ids`).
+- **`ack_state` schreiben:** Das Plugin schreibt `ack_state` und `ack_on` ohne `target_value`, `actual_value` und `last_event`. Dieses Update löst deshalb nichts weiter aus.
 - **Istwert:** Den schreibt nur `set_actual`, immer für einen Datenpunkt. Ändert ein Update trotzdem mehrere Datenpunkte, ist `old_value` `None`, und das Plugin löst keine Regel aus.
 
 `iot_datapoint_after_update` hat `raise_exception: False`: Ein Fehler in einer Regel oder beim Senden wird protokolliert, der Istwert bleibt geschrieben.
@@ -350,7 +370,16 @@ Ein Plugin genügt: `iot_datapoint_after_update` (`iot_datapoint` / `update` / `
 
 Die Engine schreibt nur Sollwerte. Gesendet wird über das Plugin am Sollwert (6.2).
 
-### 6.4 Registrierung (`api_event_handler`)
+### 6.4 Zeitprüfung `iot_datapoint_ack_timeout`
+
+`api_event_handler`: `publisher=$timer_every_minute`, `event=execute`, `type=after`, synchron (wie `iot_plugin_sensor_watchdog`).
+
+1. Datenpunkte mit `ack_state = pending` und `ack_on` älter als `iot.datapoint.ack_timeout_sec` lesen.
+2. Für jeden `ack_state = nack` und `ack_on` setzen.
+
+Nicht neu senden, keine Regel, kein Alarm (4.4).
+
+### 6.5 Registrierung (`api_event_handler`)
 
 Nächste freie ID am 19.12.2026: 10000052.
 
@@ -362,11 +391,13 @@ Nächste freie ID am 19.12.2026: 10000052.
 | 10000055 | `iot_rule_validate` | `iot_rule` | `update` | `before` |
 | 10000056 | `iot_datapoint_shelly` | `iot_shelly_events` | `mqtt_message` | `after` |
 | 10000057 | `iot_datapoint_iob` | `iot_iob` | `mqtt_message` | `after` |
+| 10000058 | `iot_datapoint_ack_timeout` | `$timer_every_minute` | `execute` | `after` |
 
 ## 7. Metadaten in der restapi
 
 - `api_table`: `iot_datapoint` (10033, Beschreibungsfeld `name`), `iot_rule` (10034, Beschreibungsfeld `name`), `iot_datapoint_capability` (10035, ID-Typ `string`, Beschreibungsfeld `name`), alle mit Beschreibung für MCP und Agenten (`api_table.description`).
-- Feldinstanzen mit Lookups: `capability` → `iot_datapoint_capability`, `room_id` → `iot_room`, `device_id` → `iot_device`, `sensor_id` → `iot_sensor`, `trigger_datapoint_id` und `action_datapoint_id` → `iot_datapoint`. `actual_value`, `actual_on`, `last_event` und `target_on` mit `{"disabled": true}`.
+- Feldinstanzen mit Lookups: `capability` → `iot_datapoint_capability`, `room_id` → `iot_room`, `device_id` → `iot_device`, `sensor_id` → `iot_sensor`, `trigger_datapoint_id` und `action_datapoint_id` → `iot_datapoint`. `actual_value`, `actual_on`, `last_event`, `target_on`, `ack_state` und `ack_on` mit `{"disabled": true}`.
+- `api_setting`: `iot.datapoint.ack_timeout_sec` = `30` (`INSERT IGNORE`, Lösung 10000).
 - Views `default` für alle drei Tabellen. Liste der Datenpunkte mit Raum, Name, Sollwert, Istwert und Zeitpunkt.
 - Navigation in App 10000: „Datenpunkte“, „Regeln“ und „Fähigkeiten“.
 - Rechte wie bei `iot_room`.
@@ -388,6 +419,7 @@ Nächste freie ID am 19.12.2026: 10000052.
 6. Statusmeldungen ohne Änderung lösen keine Regel aus.
 7. Ein Datenpunkt mit `is_enabled=0` wird nicht aktualisiert und löst nichts aus.
 8. Messwerte (`iot_sensor_data`, auch Shelly-BLE) laufen wie bisher.
+9. Nach dem Schalten über die UI steht `ack_state` auf `pending` und nach der Rückmeldung auf `ack`. Ist das Gerät vom Strom getrennt, steht er nach spätestens etwa eineinhalb Minuten auf `nack`.
 
 ## 10. Tests
 
@@ -398,6 +430,7 @@ Nächste freie ID am 19.12.2026: 10000052.
 - Sollwert ≠ Istwert sendet genau einen Befehl, Sollwert = Istwert sendet nichts
 - Regel-Engine: Auswahl über `trigger_datapoint_id`, `trigger_value`, `toggle` vom Istwert aus
 - Taster: gleiches Ereignis zweimal löst zweimal aus
+- `ack_state`: `pending` nach dem Senden, `ack` nach passendem Istwert, `nack` bei Fehler beim Senden, `iot_datapoint_ack_timeout` setzt alte `pending` auf `nack` und lässt junge stehen, späte Bestätigung setzt wieder `ack`
 - `iot_datapoint_iob`: Objekt mit `ack=true` setzt den Istwert, `ack=false` und Payload ohne JSON werden übergangen, `true`/`false` → `on`/`off`
 - `iot_datapoint_shelly`: `NotifyStatus` nur mit `switch:0`, Teilmeldung ohne `output` (nichts tun), `NotifyEvent`
 - Abläufe 5.3 bis 5.5 von Anfang bis Ende mit nachgespielten MQTT-Meldungen
@@ -434,7 +467,7 @@ Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
 - Zeit-Auslöser über `api_schedule`
 - Gruppen von Datenpunkten: `toggle` entscheidet einmal für alle Lampen der Gruppe (z. B. „ist eine an → alle aus“), damit mehrere Lampen nicht gegeneinander schalten (5.6)
 - Schutz gegen pendelnde Regeln (Höchstzahl Ausführungen je Regel und Minute)
-- Alarm, wenn Soll ≠ Ist länger als eine Grenze bleibt
+- Alarm und erneutes Senden bei `ack_state = nack` (4.4)
 - Raumübersicht und Schaltflächen im Portal
 - Fähigkeiten `dimmer`, `color`, `cover` umsetzen (4.1), ggf. `motion`
 - Notbetrieb des Wandschalters per Shelly-Script, wenn keine MQTT-Verbindung besteht
