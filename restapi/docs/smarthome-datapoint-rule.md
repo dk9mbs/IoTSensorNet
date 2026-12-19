@@ -1,4 +1,4 @@
-# Spezifikation: Smarthome-Zentrale mit Punkten und Regeln (`iot_point`, `iot_rule`)
+# Spezifikation: Smarthome-Zentrale mit Datenpunkten und Regeln (`iot_datapoint`, `iot_rule`)
 
 Stand: 19.12.2026 · Status: Entwurf, nicht umgesetzt · Lösung: IoTSensorNet (10000)
 
@@ -8,8 +8,8 @@ Die Logik des Smarthomes liegt in der restapi. Shellys werden direkt über MQTT 
 
 Diese erste Stufe schafft zwei Dinge:
 
-- **Logische Punkte** (`iot_point`): Jedes Ding, mit dem Regeln arbeiten („Licht Flur“, „Taster Flur“, „Bewegung Flur“), hat einen **Sollwert** und einen **Istwert**, unabhängig vom Hersteller.
-- **Einfache Regeln** (`iot_rule`): „Wenn Punkt A zu Wert X wird, setze Punkt B auf Wert Y“.
+- **Logische Datenpunkte** (`iot_datapoint`): Jedes Ding, mit dem Regeln arbeiten („Licht Flur“, „Taster Flur“, „Bewegung Flur“), hat einen **Sollwert** und einen **Istwert**, unabhängig vom Hersteller.
+- **Einfache Regeln** (`iot_rule`): „Wenn Datenpunkt A zu Wert X wird, setze Datenpunkt B auf Wert Y“.
 
 Damit funktionieren Taster → Licht, Bewegung → Licht und Licht → Licht, für Shelly und für Geräte hinter ioBroker.
 
@@ -17,7 +17,7 @@ Damit funktionieren Taster → Licht, Bewegung → Licht und Licht → Licht, f�
 
 Nicht Teil dieser Stufe (siehe 13, Folgethemen):
 
-- Bedingungen an Regeln (Uhrzeit, Sonne, Zustand anderer Punkte)
+- Bedingungen an Regeln (Uhrzeit, Sonne, Zustand anderer Datenpunkte)
 - mehrere Aktionen je Regel, verzögerte Aktionen („aus nach 5 min“)
 - Szenen
 - Unterscheidung, wer geschaltet hat (restapi, Shelly-App, ioBroker), und Pausieren der Automatik
@@ -45,7 +45,7 @@ Abgeschaltet wird nur auf der Heim-Instanz (`api_event_handler.is_enabled=0`), d
 
 | Teil | Aufgabe | Logik |
 |---|---|---|
-| restapi (Heim-Instanz) | Punkte, Soll/Ist, Regeln, UI | ja, die gesamte Logik |
+| restapi (Heim-Instanz) | Datenpunkte, Soll/Ist, Regeln, UI | ja, die gesamte Logik |
 | Mosquitto (eigener Broker) | Nachrichten zwischen Shellys, ioBroker und restapi | nein |
 | Shellys (Gen2) | direkt am Broker, RPC über MQTT | nein |
 | ioBroker | Medienwandler für Govee und andere | nein |
@@ -56,12 +56,12 @@ Die Heim-Instanz bindet zwei Broker an, jeder als eigenes Profil. `msgservice` h
 
 | Profil | Broker | wofür |
 |---|---|---|
-| `smarthome` | interner Mosquitto | Shellys, ioBroker (`iob/…`), Senden über `iot_lib_point.send` |
+| `smarthome` | interner Mosquitto | Shellys, ioBroker (`iob/…`), Senden über `iot_lib_datapoint.send` |
 | `relay` | öffentlicher Broker | Remote-Aktionen zwischen den Instanzen (`docs/mqtt-relay.md` der restapi) |
 | `default` | wie bisher | vom Smarthome nicht genutzt |
 
 - **Empfangen:** Welcher Broker eine Meldung liefert, bestimmt die `broker_id` des Eintrags in `api_mqtt_message_bus`. Die Plugins selbst kennen den Broker nicht.
-- **Senden:** `iot_lib_point.send` ruft `api.mqtt.publish(..., broker="smarthome")` auf. Der Name steht fest im Code, eine eigene Einstellung gibt es nicht, solange es nur einen internen Broker gibt.
+- **Senden:** `iot_lib_datapoint.send` ruft `api.mqtt.publish(..., broker="smarthome")` auf. Der Name steht fest im Code, eine eigene Einstellung gibt es nicht, solange es nur einen internen Broker gibt.
 - **Ausfall:** Ist der öffentliche Broker nicht erreichbar, schaltet das Smarthome weiter. Shellys und Regeln hängen nur am internen Broker.
 
 ### 3.2 Wandschalter und Taster
@@ -101,14 +101,14 @@ Das gilt für jede Instanz, auf der die Lösung installiert ist. Dort empfängt 
 
 ## 4. Datenmodell
 
-### 4.1 Neue Tabelle `iot_point` (logische Punkte)
+### 4.1 Neue Tabelle `iot_datapoint` (logische Datenpunkte)
 
 | Feld | Typ | Pflicht | Beschreibung |
 |---|---|---|---|
 | `id` | int, auto | ja | Primärschlüssel |
 | `name` | varchar(100) | ja | z. B. „Licht Flur“, eindeutig |
 | `room_id` | int | nein | → `iot_room` |
-| `capability` | varchar(20) | ja | → `iot_point_capability` (4.3), z. B. `switch`, `sensor`, `contact`, `button` |
+| `capability` | varchar(20) | ja | → `iot_datapoint_capability` (4.3), z. B. `switch`, `sensor`, `contact`, `button` |
 | `device_id` | varchar(250) | nein | Herkunft Shelly: → `iot_device.id` |
 | `channel` | varchar(50) | nein | Herkunft Shelly: Kanal bzw. Eingang, z. B. `0` |
 | `sensor_id` | varchar(250) | nein | Herkunft Messwert: → `iot_sensor.id` |
@@ -118,9 +118,9 @@ Das gilt für jede Instanz, auf der die Lösung installiert ist. Dort empfängt 
 | `actual_value` | varchar(50) | nein | Istwert, schreibt nur das Gerät (über Plugins, 6) |
 | `actual_on` | datetime | nein | Zeitpunkt des Istwerts |
 | `last_event` | varchar(50) | nein | nur `button`: letztes Ereignis, z. B. `single_push` |
-| `is_enabled` | smallint | ja, Default -1 | `0`: Punkt wird nicht aktualisiert und löst nichts aus |
+| `is_enabled` | smallint | ja, Default -1 | `0`: Datenpunkt wird nicht aktualisiert und löst nichts aus |
 
-**Herkunft:** Genau eine Herkunft ist gefüllt: `device_id` + `channel`, `sensor_id` oder `iob_state`. Ein Gerätetausch ändert nur die Herkunft, Regeln und UI bleiben gleich. Eine Herkunft darf nur einem Punkt zugeordnet sein (eindeutiger Schlüssel je Herkunft).
+**Herkunft:** Genau eine Herkunft ist gefüllt: `device_id` + `channel`, `sensor_id` oder `iob_state`. Ein Gerätetausch ändert nur die Herkunft, Regeln und UI bleiben gleich. Eine Herkunft darf nur einem Datenpunkt zugeordnet sein (eindeutiger Schlüssel je Herkunft).
 
 **Werte:** Text in einer festen Schreibweise je Fähigkeit:
 
@@ -138,10 +138,10 @@ Das gilt für jede Instanz, auf der die Lösung installiert ist. Dort empfängt 
 | `capability` | Werte | später nötig |
 |---|---|---|
 | `dimmer` | `0` bis `100` (Helligkeit in Prozent), `0` = aus | `send` je Hersteller, `action_value` mit Zahl |
-| `color` | `#RRGGBB`, dazu Helligkeit wie `dimmer` | ein Punkt je Eigenschaft oder ein zusammengesetzter Wert, Entscheidung bei der Umsetzung |
+| `color` | `#RRGGBB`, dazu Helligkeit wie `dimmer` | ein Datenpunkt je Eigenschaft oder ein zusammengesetzter Wert, Entscheidung bei der Umsetzung |
 | `cover` | `0` bis `100` (Position, `0` = zu), dazu `stop` als Befehl | `send` mit `Cover.GoToPosition`/`Cover.Stop`, Istwert aus `cover:<n>` |
 
-Sie stehen in `iot_point_capability` mit `is_enabled=0` (4.3). In dieser Stufe lehnt `iot_rule_validate` sie als `action_point` ab, und `send` kennt nur `switch`.
+Sie stehen in `iot_datapoint_capability` mit `is_enabled=0` (4.3). In dieser Stufe lehnt `iot_rule_validate` sie als `action_datapoint` ab, und `send` kennt nur `switch`.
 
 **Schreibrechte:** `target_value` schreibt die restapi (Regeln, UI, MCP mit `update_record`). `actual_value`, `actual_on` und `last_event` schreiben nur die Plugins aus 6.1. Im Formular sind sie `disabled`.
 
@@ -162,25 +162,25 @@ Beispiele:
 | `id` | int, auto | ja | Primärschlüssel |
 | `name` | varchar(100) | ja | z. B. „Taster Flur schaltet Licht“ |
 | `is_enabled` | smallint | ja, Default -1 | Regel an/aus |
-| `trigger_point_id` | int | ja | → `iot_point`, auf diesen Punkt hört die Regel |
+| `trigger_datapoint_id` | int | ja | → `iot_datapoint`, auf diesen Datenpunkt hört die Regel |
 | `trigger_value` | varchar(50) | ja | Wert, zu dem der Istwert wird, bzw. Ereignis bei `button` |
-| `action_point_id` | int | ja | → `iot_point`, dieser Punkt wird gesetzt |
+| `action_datapoint_id` | int | ja | → `iot_datapoint`, dieser Datenpunkt wird gesetzt |
 | `action_value` | varchar(50) | ja | `on`, `off` oder `toggle` |
 | `sorting` | int | ja, Default 100 | Reihenfolge, wenn mehrere Regeln passen |
 
 Beispiele:
 
-| id | name | trigger_point | trigger_value | action_point | action_value |
+| id | name | trigger_datapoint | trigger_value | action_datapoint | action_value |
 |---|---|---|---|---|---|
 | 1 | Taster Flur schaltet Licht | Taster Flur | `single_push` | Licht Flur | `toggle` |
 | 2 | Bewegung macht Licht an | Bewegung Flur | `1` | Licht Flur | `on` |
 | 3 | Treppe folgt Flur | Licht Flur | `on` | Licht Treppe | `on` |
 
-Prüfung beim Speichern (`iot_rule_validate`): `action_point` muss die Fähigkeit `switch` haben, `action_value` muss `on`, `off` oder `toggle` sein, `trigger_point` und `action_point` dürfen nicht gleich sein.
+Prüfung beim Speichern (`iot_rule_validate`): `action_datapoint` muss die Fähigkeit `switch` haben, `action_value` muss `on`, `off` oder `toggle` sein, `trigger_datapoint` und `action_datapoint` dürfen nicht gleich sein.
 
-### 4.3 Neue Tabelle `iot_point_capability` (Fähigkeiten)
+### 4.3 Neue Tabelle `iot_datapoint_capability` (Fähigkeiten)
 
-Stammdaten für `iot_point.capability`, wie `iot_floor`. Damit wird das Feld im Formular eine Auswahlliste, und die Datenbank lehnt unbekannte Werte ab (Fremdschlüssel `iot_point.capability` → `iot_point_capability.id`).
+Stammdaten für `iot_datapoint.capability`, wie `iot_floor`. Damit wird das Feld im Formular eine Auswahlliste, und die Datenbank lehnt unbekannte Werte ab (Fremdschlüssel `iot_datapoint.capability` → `iot_datapoint_capability.id`).
 
 | Feld | Typ | Pflicht | Beschreibung |
 |---|---|---|---|
@@ -200,7 +200,7 @@ Startwerte (`INSERT IGNORE`):
 | `color` | Farbe | 0 |
 | `cover` | Rollladen | 0 |
 
-- **Nicht freigeschaltete Fähigkeit (`is_enabled=0`):** Ein Punkt damit lässt sich anlegen, ist aber ohne Wirkung wie ein Punkt mit `iot_point.is_enabled=0`: kein Istwert, kein Senden, keine Regeln.
+- **Nicht freigeschaltete Fähigkeit (`is_enabled=0`):** Ein Datenpunkt damit lässt sich anlegen, ist aber ohne Wirkung wie ein Datenpunkt mit `iot_datapoint.is_enabled=0`: kein Istwert, kein Senden, keine Regeln.
 - **Später freischalten:** `dimmer`, `color` und `cover` werden mit der Umsetzung (13) auf `is_enabled=-1` gesetzt. Das Datenmodell ändert sich dafür nicht.
 - **Werte je Fähigkeit** stehen in 4.1, nicht in der Tabelle: Wie ein Wert aussieht, legt der Code für Senden und Istwert fest.
 
@@ -230,8 +230,8 @@ Beim Taster läuft die Regel-Engine **sofort**. Der Tastendruck ist selbst die R
 Beispiel: „Taster Flur“ wird gedrückt, „Licht Flur“ ist aus.
 
 1. Der Shelly des Tasters schaltet nichts (Modus „detached“, 3.2). Er meldet nur das Ereignis `single_push` über MQTT.
-2. Das Taster-Plugin schreibt `last_event = single_push` und `actual_on` an Punkt 1 („Taster Flur“).
-3. Das Plugin am Istwert ruft die Regel-Engine: Punkt 1, Ereignis `single_push`.
+2. Das Taster-Plugin schreibt `last_event = single_push` und `actual_on` an Datenpunkt 1 („Taster Flur“).
+3. Das Plugin am Istwert ruft die Regel-Engine: Datenpunkt 1, Ereignis `single_push`.
 4. Die Engine findet Regel 1 (`toggle` auf Licht Flur). Istwert Licht Flur ist `off`, also schreibt sie Sollwert `on`.
 5. Ab hier ist es derselbe Weg wie beim Schalten über die UI (5.4): Das Plugin am Sollwert sieht Soll `on` ≠ Ist `off` und schickt `Switch.Set` an den Licht-Shelly.
 6. Der Licht-Shelly schaltet und meldet `on`. Istwert von Licht Flur wird `on`.
@@ -268,14 +268,14 @@ Ist die Lampe schon an, wird nichts gesendet und keine Regel ausgelöst. Antwort
 
 - **Alte Statusmeldung zwischen Befehl und Schalten:** Kommt eine ältere Meldung an, nachdem der Befehl gesendet, aber bevor das Gerät geschaltet hat, setzt das Angleichen den Sollwert kurz zurück. Der Befehl ist trotzdem unterwegs, die nächste Meldung stellt beides richtig.
 - **Rollback nach dem Senden:** Wird die Transaktion nach dem Senden zurückgerollt, ist der Befehl schon beim Gerät. Die Rückmeldung gleicht den Sollwert wieder an.
-- **Regeln im Kreis** („A an → B an“ und „B an → A an“) enden von selbst, weil der zweite Befehl keine Änderung mehr erzeugt. Regeln, die einen Punkt hin und her schalten („A an → B aus“ und „B aus → A aus …“ mit `toggle`), können pendeln. In dieser Stufe gibt es dagegen keinen Schutz außer dem Log, siehe 13.
+- **Regeln im Kreis** („A an → B an“ und „B an → A an“) enden von selbst, weil der zweite Befehl keine Änderung mehr erzeugt. Regeln, die einen Datenpunkt hin und her schalten („A an → B aus“ und „B aus → A aus …“ mit `toggle`), können pendeln. In dieser Stufe gibt es dagegen keinen Schutz außer dem Log, siehe 13.
 - **Mehrere Lampen mit `toggle`:** Mehrere Regeln mit demselben Auslöser sind erlaubt und laufen alle, in der Reihenfolge von `sorting` (6.3). `toggle` rechnet aber je Lampe von ihrem eigenen Istwert aus. Stehen die Lampen unterschiedlich, z. B. weil eine vorher in der App eingeschaltet wurde, schalten sie gegeneinander: die ausgeschalteten gehen an, die eingeschaltete geht aus. Zwei Auswege in dieser Stufe:
   - **Getrennte Ereignisse statt `toggle`:** `single_push` → alle `on`, `long_push` oder `double_push` → alle `off`. Das ist immer eindeutig.
   - **Eine Lampe führt, die anderen folgen:** Nur die erste Lampe bekommt `toggle`, die anderen hängen an Regeln wie „Licht Flur wird `on` → Licht Treppe `on`“ und „Licht Flur wird `off` → Licht Treppe `off`“.
 
   Beispiel für drei Lampen am selben Taster:
 
-  | id | trigger_point | trigger_value | action_point | action_value | sorting |
+  | id | trigger_datapoint | trigger_value | action_datapoint | action_value | sorting |
   |---|---|---|---|---|---|
   | 1 | Taster Flur | `single_push` | Licht Flur | `toggle` | 10 |
   | 4 | Taster Flur | `single_push` | Licht Treppe | `toggle` | 20 |
@@ -283,20 +283,20 @@ Ist die Lampe schon an, wird nichts gesendet und keine Regel ausgelöst. Antwort
 
 ## 6. Plugins
 
-Alle Plugins haben die Form mit vier Argumenten (`execute(context, plugin_context, params, api)`), greifen nur über `api.db` auf Daten zu und schreiben Punkte über `api.db`, damit die Tabellen-Plugins an `iot_point` laufen.
+Alle Plugins haben die Form mit vier Argumenten (`execute(context, plugin_context, params, api)`), greifen nur über `api.db` auf Daten zu und schreiben Datenpunkte über `api.db`, damit die Tabellen-Plugins an `iot_datapoint` laufen.
 
 ### 6.1 Istwert schreiben
 
-Die Herkunft bestimmt, wer den Istwert schreibt. Alle nutzen dafür das neue Hilfsmodul `iot_lib_point` (ohne `execute()`):
+Die Herkunft bestimmt, wer den Istwert schreibt. Alle nutzen dafür das neue Hilfsmodul `iot_lib_datapoint` (ohne `execute()`):
 
-- `set_actual(api, herkunft, value)`: sucht den Punkt zur Herkunft, schreibt `actual_value` und `actual_on`, nur wenn sich der Wert ändert. Kein Punkt zur Herkunft: nichts tun.
+- `set_actual(api, herkunft, value)`: sucht den Datenpunkt zur Herkunft, schreibt `actual_value` und `actual_on`, nur wenn sich der Wert ändert. Kein Datenpunkt zur Herkunft: nichts tun.
 - `set_event(api, herkunft, event)`: schreibt `last_event` und `actual_on`, immer.
 
 | Herkunft | Wer ruft | Änderung |
 |---|---|---|
-| Shelly-Kanal und Shelly-Taster | neu: `iot_point_shelly` (`iot_shelly_events` / `mqtt_message` / `after`), läuft neben `iot_plugin_shelly_notify_status`, das unverändert bleibt | `NotifyStatus` und `NotifyFullStatus`: für jedes `switch:<n>` mit `output` `set_actual(src, n, on/off)`. Fehlt `output` (Teilmeldung, z. B. nur Leistung), nichts tun. `NotifyEvent`: für jedes Ereignis mit `component` = `input:<n>` `set_event(src, n, event)` |
+| Shelly-Kanal und Shelly-Taster | neu: `iot_datapoint_shelly` (`iot_shelly_events` / `mqtt_message` / `after`), läuft neben `iot_plugin_shelly_notify_status`, das unverändert bleibt | `NotifyStatus` und `NotifyFullStatus`: für jedes `switch:<n>` mit `output` `set_actual(src, n, on/off)`. Fehlt `output` (Teilmeldung, z. B. nur Leistung), nichts tun. `NotifyEvent`: für jedes Ereignis mit `component` = `input:<n>` `set_event(src, n, event)` |
 | Messwert | `iot_setlast_value` (`iot_sensor_data` / `insert` / `before`, bleibt) | ruft nach dem Setzen von `iot_sensor.last_value` zusätzlich `set_actual(sensor_id, wert)` |
-| ioBroker | neu: `iot_point_iob` (`iot_iob` / `mqtt_message` / `after`) | leitet aus dem Topic die State-ID ab, rechnet den Wert um (`true`/`false` → `on`/`off`) und ruft `set_actual(iob_state, wert)` |
+| ioBroker | neu: `iot_datapoint_iob` (`iot_iob` / `mqtt_message` / `after`) | leitet aus dem Topic die State-ID ab, rechnet den Wert um (`true`/`false` → `on`/`off`) und ruft `set_actual(iob_state, wert)` |
 
 `src` ist die Kennung des Shellys in der Meldung und entspricht `iot_device.id`.
 
@@ -304,22 +304,22 @@ Neuer Eintrag in `api_mqtt_message_bus` (`install.sql`): Topic `iob/#`, Regex `^
 
 Damit der Verweis auf `api_mqtt_broker` gültig ist, legt das `install.sql` der Lösung die Zeile `smarthome` mit `INSERT IGNORE`, leerem Host und `is_enabled=0` an. Solange sie inaktiv ist, übergeht `msgservice` ihre Einträge im Message-Bus, auch die Shelly-Einträge (3.3). Zugangsdaten stehen nie im `install.sql`.
 
-### 6.2 Plugins an `iot_point`
+### 6.2 Plugins an `iot_datapoint`
 
-Ein Plugin genügt: `iot_point_after_update` (`iot_point` / `update` / `after`). Den alten Wert liefert der Core in `params['data'][<feld>]['old_value']`, wenn das Update genau einen Punkt ändert (restapi ab 378da0a, auch ohne Audit-Log).
+Ein Plugin genügt: `iot_datapoint_after_update` (`iot_datapoint` / `update` / `after`). Den alten Wert liefert der Core in `params['data'][<feld>]['old_value']`, wenn das Update genau einen Datenpunkt ändert (restapi ab 378da0a, auch ohne Audit-Log).
 
 | Feld im Update | macht |
 |---|---|
 | `actual_value` | Ist `old_value` ≠ `value`: Sollwert angleichen (5.2, 2), dann Aktion `iot_rule_execute` mit `old` und `new` |
 | `last_event` | immer Aktion `iot_rule_execute` mit `event` |
-| `target_value` | Punkt lesen, ist der Sollwert ≠ Istwert: `iot_lib_point.send(api, punkt, wert)` |
+| `target_value` | Datenpunkt lesen, ist der Sollwert ≠ Istwert: `iot_lib_datapoint.send(api, datenpunkt, wert)` |
 
-- **Sollwert:** Verglichen wird mit dem gespeicherten Istwert, nicht mit dem alten Sollwert. Das braucht kein `old_value` und klappt deshalb auch, wenn ein Update mehrere Punkte ändert (dann je Punkt aus `affected_record_ids`).
-- **Istwert:** Den schreibt nur `set_actual`, immer für einen Punkt. Ändert ein Update trotzdem mehrere Punkte, ist `old_value` `None`, und das Plugin löst keine Regel aus.
+- **Sollwert:** Verglichen wird mit dem gespeicherten Istwert, nicht mit dem alten Sollwert. Das braucht kein `old_value` und klappt deshalb auch, wenn ein Update mehrere Datenpunkte ändert (dann je Datenpunkt aus `affected_record_ids`).
+- **Istwert:** Den schreibt nur `set_actual`, immer für einen Datenpunkt. Ändert ein Update trotzdem mehrere Datenpunkte, ist `old_value` `None`, und das Plugin löst keine Regel aus.
 
-`iot_point_after_update` hat `raise_exception: False`: Ein Fehler in einer Regel oder beim Senden wird protokolliert, der Istwert bleibt geschrieben.
+`iot_datapoint_after_update` hat `raise_exception: False`: Ein Fehler in einer Regel oder beim Senden wird protokolliert, der Istwert bleibt geschrieben.
 
-`iot_lib_point.send` je Herkunft:
+`iot_lib_datapoint.send` je Herkunft:
 
 | Herkunft | MQTT |
 |---|---|
@@ -331,11 +331,11 @@ Ein Plugin genügt: `iot_point_after_update` (`iot_point` / `update` / `after`).
 
 `api_event_handler`: `publisher=iot_rule_execute`, `event=execute`, `type=before`, synchron (`run_async=0`). Läuft damit im `msgservice` direkt nach der Meldung des Geräts.
 
-`input`: `{"point_id": 2, "old": "off", "new": "on"}` bzw. bei Tastern `{"point_id": 1, "event": "single_push"}`.
+`input`: `{"datapoint_id": 2, "old": "off", "new": "on"}` bzw. bei Tastern `{"datapoint_id": 1, "event": "single_push"}`.
 
-1. Aktive Regeln mit `trigger_point_id = point_id` lesen, sortiert nach `sorting`.
+1. Aktive Regeln mit `trigger_datapoint_id = datapoint_id` lesen, sortiert nach `sorting`.
 2. Regel passt, wenn `trigger_value` = `new` bzw. = `event`.
-3. Für jede passende Regel den Sollwert des `action_point` schreiben (`toggle` vom Istwert aus, 5.2, 3).
+3. Für jede passende Regel den Sollwert des `action_datapoint` schreiben (`toggle` vom Istwert aus, 5.2, 3).
 4. `output`: `{"rules": [<id>, …]}` der ausgeführten Regeln.
 
 Die Engine schreibt nur Sollwerte. Gesendet wird über das Plugin am Sollwert (6.2).
@@ -346,19 +346,19 @@ Nächste freie ID am 19.12.2026: 10000052.
 
 | id | plugin_module_name | publisher | event | type |
 |---|---|---|---|---|
-| 10000052 | `iot_point_after_update` | `iot_point` | `update` | `after` |
+| 10000052 | `iot_datapoint_after_update` | `iot_datapoint` | `update` | `after` |
 | 10000053 | `iot_rule_execute` | `iot_rule_execute` | `execute` | `before` |
 | 10000054 | `iot_rule_validate` | `iot_rule` | `insert` | `before` |
 | 10000055 | `iot_rule_validate` | `iot_rule` | `update` | `before` |
-| 10000056 | `iot_point_shelly` | `iot_shelly_events` | `mqtt_message` | `after` |
-| 10000057 | `iot_point_iob` | `iot_iob` | `mqtt_message` | `after` |
+| 10000056 | `iot_datapoint_shelly` | `iot_shelly_events` | `mqtt_message` | `after` |
+| 10000057 | `iot_datapoint_iob` | `iot_iob` | `mqtt_message` | `after` |
 
 ## 7. Metadaten in der restapi
 
-- `api_table`: `iot_point` (10033, Beschreibungsfeld `name`), `iot_rule` (10034, Beschreibungsfeld `name`), `iot_point_capability` (10035, ID-Typ `string`, Beschreibungsfeld `name`), alle mit Beschreibung für MCP und Agenten (`api_table.description`).
-- Feldinstanzen mit Lookups: `capability` → `iot_point_capability`, `room_id` → `iot_room`, `device_id` → `iot_device`, `sensor_id` → `iot_sensor`, `trigger_point_id` und `action_point_id` → `iot_point`. `actual_value`, `actual_on`, `last_event` und `target_on` mit `{"disabled": true}`.
-- Views `default` für alle drei Tabellen. Liste der Punkte mit Raum, Name, Sollwert, Istwert und Zeitpunkt.
-- Navigation in App 10000: „Punkte“, „Regeln“ und „Fähigkeiten“.
+- `api_table`: `iot_datapoint` (10033, Beschreibungsfeld `name`), `iot_rule` (10034, Beschreibungsfeld `name`), `iot_datapoint_capability` (10035, ID-Typ `string`, Beschreibungsfeld `name`), alle mit Beschreibung für MCP und Agenten (`api_table.description`).
+- Feldinstanzen mit Lookups: `capability` → `iot_datapoint_capability`, `room_id` → `iot_room`, `device_id` → `iot_device`, `sensor_id` → `iot_sensor`, `trigger_datapoint_id` und `action_datapoint_id` → `iot_datapoint`. `actual_value`, `actual_on`, `last_event` und `target_on` mit `{"disabled": true}`.
+- Views `default` für alle drei Tabellen. Liste der Datenpunkte mit Raum, Name, Sollwert, Istwert und Zeitpunkt.
+- Navigation in App 10000: „Datenpunkte“, „Regeln“ und „Fähigkeiten“.
 - Rechte wie bei `iot_room`.
 
 ## 8. Voraussetzungen
@@ -376,21 +376,21 @@ Nächste freie ID am 19.12.2026: 10000052.
 4. Regel 3 („Treppe folgt Flur“) schaltet die Treppe mit, egal ob „Licht Flur“ über Taster oder App eingeschaltet wurde.
 5. Ein Statuswechsel einer Govee-Lampe in ioBroker erscheint als Istwert, ein Sollwert aus der restapi schaltet die Lampe.
 6. Statusmeldungen ohne Änderung lösen keine Regel aus.
-7. Ein Punkt mit `is_enabled=0` wird nicht aktualisiert und löst nichts aus.
+7. Ein Datenpunkt mit `is_enabled=0` wird nicht aktualisiert und löst nichts aus.
 8. Messwerte (`iot_sensor_data`, auch Shelly-BLE) laufen wie bisher.
 
 ## 10. Tests
 
-`restapi/test/test_iot_point_rule.py` (DB, ohne Broker: `api.mqtt.publish` wird ersetzt und zeichnet auf):
+`restapi/test/test_iot_datapoint_rule.py` (DB, ohne Broker: `api.mqtt.publish` wird ersetzt und zeichnet auf):
 
 - `set_actual`: nur bei Änderung, Angleichen des Sollwerts, kein Senden beim Angleichen
-- `iot_point_after_update`: Regel nur, wenn `old_value` ≠ neuer Istwert
+- `iot_datapoint_after_update`: Regel nur, wenn `old_value` ≠ neuer Istwert
 - Sollwert ≠ Istwert sendet genau einen Befehl, Sollwert = Istwert sendet nichts
-- Regel-Engine: Auswahl über `trigger_point_id`, `trigger_value`, `toggle` vom Istwert aus
+- Regel-Engine: Auswahl über `trigger_datapoint_id`, `trigger_value`, `toggle` vom Istwert aus
 - Taster: gleiches Ereignis zweimal löst zweimal aus
-- `iot_point_shelly`: `NotifyStatus` nur mit `switch:0`, Teilmeldung ohne `output` (nichts tun), `NotifyEvent`
+- `iot_datapoint_shelly`: `NotifyStatus` nur mit `switch:0`, Teilmeldung ohne `output` (nichts tun), `NotifyEvent`
 - Abläufe 5.3 bis 5.5 von Anfang bis Ende mit nachgespielten MQTT-Meldungen
-- `iot_rule_validate`: ungültige Aktion, gleicher Punkt, falsche Fähigkeit
+- `iot_rule_validate`: ungültige Aktion, gleicher Datenpunkt, falsche Fähigkeit
 
 Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
 
@@ -401,7 +401,7 @@ Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
 3. Metadaten-Cache neu aufbauen (`tools/metadata.py`), danach die erste Zeile von `install/db/post_metacache.sql` des Core (wie bei `iot-room.md`, 9).
 4. Profil `smarthome` in `api_mqtt_broker` ausfüllen (Host, Port, Benutzer und Passwort der restapi) und aktivieren. Im Message-Bus 100000001 und die dk9mbs-Einträge abschalten (3.3), 100000004 und 100000005 stehen schon über das `install.sql` auf `smarthome`. Die alten Shelly- und dk9mbs-Handler zum Schalten abschalten (2).
 5. restapi-Dienste neu starten, auch `msgservice` (liest `api_mqtt_broker` und `api_mqtt_message_bus` nur beim Start).
-6. Mosquitto, Shellys und ioBroker wie in 8 einrichten, Punkte und Regeln im UI anlegen.
+6. Mosquitto, Shellys und ioBroker wie in 8 einrichten, Datenpunkte und Regeln im UI anlegen.
 
 **Rollback:** Regeln abschalten (`is_enabled=0`) bzw. Taster am Shelly wieder auf „gekoppelt“ stellen. Sollen die Shellys wieder wie bisher laufen, das `UPDATE` aus 3.3 aus dem `install.sql` nehmen, die Einträge im Message-Bus zurück auf `broker_id=default` stellen und die alten Handler wieder einschalten. Die neuen Tabellen können stehen bleiben, bestehende Tabellen ändern sich nicht.
 
@@ -416,12 +416,12 @@ Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
 
 ## 13. Folgethemen
 
-- Bedingungen an Regeln (`iot_rule_condition`: Uhrzeit, Sonne, Zustand anderer Punkte)
+- Bedingungen an Regeln (`iot_rule_condition`: Uhrzeit, Sonne, Zustand anderer Datenpunkte)
 - mehrere Aktionen und Verzögerung (`iot_rule_action`, „aus nach 5 min“, Neustart bei erneutem Auslösen)
 - Szenen (`iot_scene`)
 - Quelle einer Änderung (restapi, App, ioBroker) und Pausieren der Automatik nach Bedienung von Hand
 - Zeit-Auslöser über `api_schedule`
-- Gruppen von Punkten: `toggle` entscheidet einmal für alle Lampen der Gruppe (z. B. „ist eine an → alle aus“), damit mehrere Lampen nicht gegeneinander schalten (5.6)
+- Gruppen von Datenpunkten: `toggle` entscheidet einmal für alle Lampen der Gruppe (z. B. „ist eine an → alle aus“), damit mehrere Lampen nicht gegeneinander schalten (5.6)
 - Schutz gegen pendelnde Regeln (Höchstzahl Ausführungen je Regel und Minute)
 - Alarm, wenn Soll ≠ Ist länger als eine Grenze bleibt
 - Raumübersicht und Schaltflächen im Portal
