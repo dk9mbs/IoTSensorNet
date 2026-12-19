@@ -262,10 +262,16 @@ Neuer Eintrag in `api_mqtt_message_bus`: Topic `iob/#`, Regex `^iob/.+$` ohne `/
 
 ### 6.2 Plugins an `iot_point`
 
-| Plugin | Ereignis | macht |
-|---|---|---|
-| `iot_point_before_update` | `iot_point` / `update` / `before` | liest für `affected_record_ids` den alten `actual_value`, `target_value` und `last_event` und legt sie unter `params['iot_point']` ab (`old_value` ist ohne Audit-Log nicht gefüllt) |
-| `iot_point_after_update` | `iot_point` / `update` / `after` | je betroffenem Punkt: **Istwert geändert** → Sollwert angleichen (5.2, 2), dann Aktion `iot_rule_execute`. **`last_event` geschrieben** → Aktion `iot_rule_execute`. **Sollwert geändert und ≠ Istwert** → `iot_lib_point.send(api, punkt, wert)` |
+Ein Plugin genügt: `iot_point_after_update` (`iot_point` / `update` / `after`). Den alten Wert liefert der Core in `params['data'][<feld>]['old_value']`, wenn das Update genau einen Punkt ändert (restapi ab 378da0a, auch ohne Audit-Log).
+
+| Feld im Update | macht |
+|---|---|
+| `actual_value` | Ist `old_value` ≠ `value`: Sollwert angleichen (5.2, 2), dann Aktion `iot_rule_execute` mit `old` und `new` |
+| `last_event` | immer Aktion `iot_rule_execute` mit `event` |
+| `target_value` | Punkt lesen, ist der Sollwert ≠ Istwert: `iot_lib_point.send(api, punkt, wert)` |
+
+- **Sollwert:** Verglichen wird mit dem gespeicherten Istwert, nicht mit dem alten Sollwert. Das braucht kein `old_value` und klappt deshalb auch, wenn ein Update mehrere Punkte ändert (dann je Punkt aus `affected_record_ids`).
+- **Istwert:** Den schreibt nur `set_actual`, immer für einen Punkt. Ändert ein Update trotzdem mehrere Punkte, ist `old_value` `None`, und das Plugin löst keine Regel aus.
 
 `iot_point_after_update` hat `raise_exception: False`: Ein Fehler in einer Regel oder beim Senden wird protokolliert, der Istwert bleibt geschrieben.
 
@@ -296,13 +302,12 @@ Nächste freie ID am 19.12.2026: 10000052.
 
 | id | plugin_module_name | publisher | event | type |
 |---|---|---|---|---|
-| 10000052 | `iot_point_before_update` | `iot_point` | `update` | `before` |
-| 10000053 | `iot_point_after_update` | `iot_point` | `update` | `after` |
-| 10000054 | `iot_rule_execute` | `iot_rule_execute` | `execute` | `before` |
-| 10000055 | `iot_rule_validate` | `iot_rule` | `insert` | `before` |
-| 10000056 | `iot_rule_validate` | `iot_rule` | `update` | `before` |
-| 10000057 | `iot_plugin_shelly_button_event` | `iot_shelly_events` | `mqtt_message` | `after` |
-| 10000058 | `iot_plugin_iob_state` | `iot_iob` | `mqtt_message` | `after` |
+| 10000052 | `iot_point_after_update` | `iot_point` | `update` | `after` |
+| 10000053 | `iot_rule_execute` | `iot_rule_execute` | `execute` | `before` |
+| 10000054 | `iot_rule_validate` | `iot_rule` | `insert` | `before` |
+| 10000055 | `iot_rule_validate` | `iot_rule` | `update` | `before` |
+| 10000056 | `iot_plugin_shelly_button_event` | `iot_shelly_events` | `mqtt_message` | `after` |
+| 10000057 | `iot_plugin_iob_state` | `iot_iob` | `mqtt_message` | `after` |
 
 ## 7. Metadaten in der restapi
 
@@ -312,8 +317,9 @@ Nächste freie ID am 19.12.2026: 10000052.
 - Navigation in App 10000: „Punkte“, „Regeln“ und „Fähigkeiten“.
 - Rechte wie bei `iot_room`.
 
-## 8. Voraussetzungen außerhalb der restapi
+## 8. Voraussetzungen
 
+- **restapi-Core:** ab Commit 378da0a (`old_value` bei `update` eines Datensatzes auch ohne Audit-Log, `docs/plugins.md`, „Alte Werte bei `update`“).
 - **Shellys:** Eingänge der Taster auf „detached“ stellen, MQTT mit RPC-Status-Benachrichtigungen aktivieren (wie heute).
 - **ioBroker:** Adapter `mqtt-client` auf den Broker der restapi, Präfix `iob/`, die benötigten States mit „publish“ (nur `ack=true`) und „subscribe“ auf `…/set` freigeben. Keine Skripte für Logik.
 
@@ -333,6 +339,7 @@ Nächste freie ID am 19.12.2026: 10000052.
 `restapi/test/test_iot_point_rule.py` (DB, ohne Broker: `api.mqtt.publish` wird ersetzt und zeichnet auf):
 
 - `set_actual`: nur bei Änderung, Angleichen des Sollwerts, kein Senden beim Angleichen
+- `iot_point_after_update`: Regel nur, wenn `old_value` ≠ neuer Istwert
 - Sollwert ≠ Istwert sendet genau einen Befehl, Sollwert = Istwert sendet nichts
 - Regel-Engine: Auswahl über `trigger_point_id`, `trigger_value`, `toggle` vom Istwert aus
 - Taster: gleiches Ereignis zweimal löst zweimal aus
