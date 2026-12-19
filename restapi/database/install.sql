@@ -1185,8 +1185,9 @@ INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type
 INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
     VALUES (10000006,'iot_pl_man_sensor_data','iot_manual_sensor_data','insert','after',100,-1,10000);
 
-INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
-    VALUES (10000007,'iot_action_gw','iot_action_gw','execute','before',100,0,10000);
+-- Smarthome (docs/smarthome-datapoint-rule.md): ersetzt durch iot_datapoint, fuer neue Instanzen nicht mehr angelegt
+-- INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
+--     VALUES (10000007,'iot_action_gw','iot_action_gw','execute','before',100,0,10000);
 
 -- Smarthome (docs/smarthome-datapoint-rule.md): ersetzt durch iot_datapoint, fuer neue Instanzen nicht mehr angelegt
 -- INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
@@ -1200,8 +1201,9 @@ INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type
 -- INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
 --     VALUES (10000009,'iot_plugin_shelly_sub_switsh_set','iot_shelly','mqtt_message','after',100,0,10000);
 
-INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
-    VALUES (10000010,'iot_action_device_switch','iot_action_device_switch','execute','before',100,0,10000);
+-- Smarthome (docs/smarthome-datapoint-rule.md): ersetzt durch iot_datapoint, fuer neue Instanzen nicht mehr angelegt
+-- INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
+--     VALUES (10000010,'iot_action_device_switch','iot_action_device_switch','execute','before',100,0,10000);
 
 INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
     VALUES (10000011,'iot_plugin_add_portal_params','iot_demo','render_portal_content','before',100,0,10000);
@@ -1213,8 +1215,8 @@ INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type
 -- INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
 --     VALUES (10000013,'iot_plugin_dk9mbs_sub_switsh_set','iot_dk9mbs_device_status','mqtt_message','after',100,0,10000);
 
--- Smarthome: auf bestehenden Instanzen abschalten (Shelly und dk9mbs schaltet nur noch iot_datapoint)
-UPDATE api_event_handler SET is_enabled=0 WHERE id IN (10000008,10000009,10000013,10000021);
+-- Smarthome: auf bestehenden Instanzen abschalten (geschaltet wird nur noch ueber iot_datapoint, Tuya entfaellt)
+UPDATE api_event_handler SET is_enabled=0 WHERE id IN (10000007,10000008,10000009,10000010,10000013,10000021);
 
 INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
     VALUES (10000014,'iot_plugin_set_last_heard','iot_sys_pong','mqtt_message','after',100,0,10000);

@@ -26,9 +26,9 @@ Nicht Teil dieser Stufe (siehe 13, Folgethemen):
 - Notbetrieb des Wandschalters ohne restapi (Shelly-Script)
 - Shellys der ersten Generation (Topics `shellies/…`)
 
-Unverändert bleiben `iot_device`, `iot_device_channel`, `iot_sensor`, `iot_sensor_data`, das Routing (`iot_device_routing`, `iot_sensor_routing`) und die bestehenden Aktionen wie `iot_action_device_switch`. Bestehende Dashboards und Auswertungen laufen weiter.
+Unverändert bleiben `iot_device`, `iot_device_channel`, `iot_sensor`, `iot_sensor_data`, das Routing (`iot_device_routing`, `iot_sensor_routing`) und die Stammdaten (auch zu Tuya). Bestehende Dashboards und Auswertungen laufen weiter.
 
-**Alte Shelly- und dk9mbs-Plugins:** Die Plugins zum Schalten werden abgeschaltet, das Smarthome ersetzt sie (Handler-IDs aus dem `install.sql` der Lösung):
+**Alte Plugins zum Schalten (Shelly, dk9mbs, Tuya):** Sie werden abgeschaltet, das Smarthome ersetzt sie (Handler-IDs aus dem `install.sql` der Lösung):
 
 | id | Plugin | bisher |
 |---|---|---|
@@ -36,8 +36,10 @@ Unverändert bleiben `iot_device`, `iot_device_channel`, `iot_sensor`, `iot_sens
 | 10000009 | `iot_plugin_shelly_sub_switsh_set` | `Switch.Set` mitlesen, Status über `iot_lib_device_status` melden |
 | 10000021 | `iot_action_dk9mbs_mqtt` | dk9mbs-Gerät schalten |
 | 10000013 | `iot_plugin_dk9mbs_sub_switsh_set` | Status von dk9mbs-Geräten melden |
+| 10000007 | `iot_action_gw` | Tuya-Gerät schalten, wird nicht mehr gebraucht |
+| 10000010 | `iot_action_device_switch` | verteilt nach Hersteller an die drei Aktionen oben |
 
-Das `install.sql` der Lösung legt sie für neue Instanzen nicht mehr an (die `INSERT` sind auskommentiert) und schaltet sie auf bestehenden Instanzen ab: `UPDATE api_event_handler SET is_enabled=0 WHERE id IN (10000008,10000009,10000013,10000021);`. Damit schaltet auch die Aktion `iot_action_device_switch` (und die Endpunkte `/iot/v1.0/device/…`) Shelly- und dk9mbs-Geräte nicht mehr, nur noch Tuya über `iot_action_gw`. Weiter laufen `iot_plugin_shelly_notify_status` (Shelly-Status in `iot_device` und `iot_device_channel`), `iot_setlast_value` (Messwerte) und `iot_plugin_shelly_ble_sensor` (Messwerte der Shelly-BLE-Sensoren). `iot_device` füllen die Agenten `nmap` und `shelly` aus dem Projekt IoT-Dashboard. Bei Shellys ist die ID der Hostname, z. B. `shelly1pmminig3-34b7dac7ebd4`, das ist zugleich ihre MQTT-Kennung.
+Das `install.sql` der Lösung legt sie für neue Instanzen nicht mehr an (die `INSERT` sind auskommentiert) und schaltet sie auf bestehenden Instanzen ab: `UPDATE api_event_handler SET is_enabled=0 WHERE id IN (10000007,10000008,10000009,10000010,10000013,10000021);`. Die Endpunkte `/iot/v1.0/device/…` meldet `iot_app_start` nicht mehr an. Weiter laufen `iot_plugin_shelly_notify_status` (Shelly-Status in `iot_device` und `iot_device_channel`), `iot_setlast_value` (Messwerte) und `iot_plugin_shelly_ble_sensor` (Messwerte der Shelly-BLE-Sensoren). `iot_device` füllen die Agenten `nmap` und `shelly` aus dem Projekt IoT-Dashboard. Bei Shellys ist die ID der Hostname, z. B. `shelly1pmminig3-34b7dac7ebd4`, das ist zugleich ihre MQTT-Kennung.
 
 ## 3. Architektur
 

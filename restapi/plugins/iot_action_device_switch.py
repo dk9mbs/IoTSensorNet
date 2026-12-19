@@ -2,8 +2,8 @@ from shared.model import iot_device, iot_device_routing
 
 #
 # Action iot_action_device_switch: switches a device over the action of its
-# vendor. Also reachable as /iot/v1.0/device/<device>/<value>[/<port>]/<command>
-# (registered by iot_app_start).
+# vendor. Switched off by install.sql since the smarthome (iot_datapoint)
+# switches the devices.
 #
 # input: device (internal_device_id), value, command, optional port and session_id
 #
