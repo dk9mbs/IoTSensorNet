@@ -202,6 +202,17 @@ Ist die Lampe schon an, wird nichts gesendet und keine Regel ausgelöst. Antwort
 - **Alte Statusmeldung zwischen Befehl und Schalten:** Kommt eine ältere Meldung an, nachdem der Befehl gesendet, aber bevor das Gerät geschaltet hat, setzt das Angleichen den Sollwert kurz zurück. Der Befehl ist trotzdem unterwegs, die nächste Meldung stellt beides richtig.
 - **Rollback nach dem Senden:** Wird die Transaktion nach dem Senden zurückgerollt, ist der Befehl schon beim Gerät. Die Rückmeldung gleicht den Sollwert wieder an.
 - **Regeln im Kreis** („A an → B an“ und „B an → A an“) enden von selbst, weil der zweite Befehl keine Änderung mehr erzeugt. Regeln, die einen Punkt hin und her schalten („A an → B aus“ und „B aus → A aus …“ mit `toggle`), können pendeln. In dieser Stufe gibt es dagegen keinen Schutz außer dem Log, siehe 13.
+- **Mehrere Lampen mit `toggle`:** Mehrere Regeln mit demselben Auslöser sind erlaubt und laufen alle, in der Reihenfolge von `sorting` (6.3). `toggle` rechnet aber je Lampe von ihrem eigenen Istwert aus. Stehen die Lampen unterschiedlich, z. B. weil eine vorher in der App eingeschaltet wurde, schalten sie gegeneinander: die ausgeschalteten gehen an, die eingeschaltete geht aus. Zwei Auswege in dieser Stufe:
+  - **Getrennte Ereignisse statt `toggle`:** `single_push` → alle `on`, `long_push` oder `double_push` → alle `off`. Das ist immer eindeutig.
+  - **Eine Lampe führt, die anderen folgen:** Nur die erste Lampe bekommt `toggle`, die anderen hängen an Regeln wie „Licht Flur wird `on` → Licht Treppe `on`“ und „Licht Flur wird `off` → Licht Treppe `off`“.
+
+  Beispiel für drei Lampen am selben Taster:
+
+  | id | trigger_point | trigger_value | action_point | action_value | sorting |
+  |---|---|---|---|---|---|
+  | 1 | Taster Flur | `single_push` | Licht Flur | `toggle` | 10 |
+  | 4 | Taster Flur | `single_push` | Licht Treppe | `toggle` | 20 |
+  | 5 | Taster Flur | `single_push` | Licht Diele | `toggle` | 30 |
 
 ## 6. Plugins
 
@@ -330,6 +341,7 @@ Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
 - Szenen (`iot_scene`)
 - Quelle einer Änderung (restapi, App, ioBroker) und Pausieren der Automatik nach Bedienung von Hand
 - Zeit-Auslöser über `api_schedule`
+- Gruppen von Punkten: `toggle` entscheidet einmal für alle Lampen der Gruppe (z. B. „ist eine an → alle aus“), damit mehrere Lampen nicht gegeneinander schalten (5.6)
 - Schutz gegen pendelnde Regeln (Höchstzahl Ausführungen je Regel und Minute)
 - Alarm, wenn Soll ≠ Ist länger als eine Grenze bleibt
 - Raumübersicht und Schaltflächen im Portal
