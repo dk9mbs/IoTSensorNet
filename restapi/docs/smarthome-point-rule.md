@@ -1,0 +1,295 @@
+# Spezifikation: Smarthome-Zentrale mit Punkten und Regeln (`iot_point`, `iot_rule`)
+
+Stand: 19.12.2026 · Status: Entwurf, nicht umgesetzt · Lösung: IoTSensorNet (10000)
+
+## 1. Ziel
+
+Die Logik des Smarthomes liegt in der restapi. Shellys werden direkt über MQTT angesprochen. Govee und andere Geräte ohne eigenes MQTT bleiben an ioBroker, der nur noch als Medienwandler dient und keine Skripte mehr ausführt.
+
+Diese erste Stufe schafft zwei Dinge:
+
+- **Logische Punkte** (`iot_point`): Jedes Ding, mit dem Regeln arbeiten („Licht Flur“, „Taster Flur“, „Bewegung Flur“), hat einen **Sollwert** und einen **Istwert**, unabhängig vom Hersteller.
+- **Einfache Regeln** (`iot_rule`): „Wenn Punkt A zu Wert X wird, setze Punkt B auf Wert Y“.
+
+Damit funktionieren Taster → Licht, Bewegung → Licht und Licht → Licht, für Shelly und für Geräte hinter ioBroker.
+
+## 2. Abgrenzung
+
+Nicht Teil dieser Stufe (siehe 13, Folgethemen):
+
+- Bedingungen an Regeln (Uhrzeit, Sonne, Zustand anderer Punkte)
+- mehrere Aktionen je Regel, verzögerte Aktionen („aus nach 5 min“)
+- Szenen
+- Unterscheidung, wer geschaltet hat (restapi, Shelly-App, ioBroker), und Pausieren der Automatik
+- Zeit-Auslöser (Regeln über `api_schedule`)
+- Dashboard bzw. Raumübersicht im Portal
+- Notbetrieb des Wandschalters ohne restapi (Shelly-Script)
+- Shellys der ersten Generation (Topics `shellies/…`)
+
+Unverändert bleiben `iot_device`, `iot_device_channel`, `iot_sensor`, `iot_sensor_data`, das Routing (`iot_device_routing`, `iot_sensor_routing`) und die bestehenden Aktionen wie `iot_action_device_switch`. Bestehende Dashboards und Auswertungen laufen weiter.
+
+## 3. Architektur
+
+| Teil | Aufgabe | Logik |
+|---|---|---|
+| restapi (Heim-Instanz) | Punkte, Soll/Ist, Regeln, UI | ja, die gesamte Logik |
+| MQTT-Broker | Nachrichten zwischen Shellys, ioBroker und restapi | nein |
+| Shellys (Gen2) | direkt am Broker, RPC über MQTT | nein |
+| ioBroker | Medienwandler für Govee und andere | nein |
+
+### 3.1 Wandschalter und Taster
+
+Die Eingänge der Shellys laufen im Modus **„detached“**: Ein Tastendruck schaltet am Shelly nichts, er meldet nur ein Ereignis (`single_push`, `double_push`, `long_push`) über MQTT. Geschaltet wird ausschließlich über eine Regel der restapi.
+
+Über die Shelly-App, die Govee-App oder ioBroker kann weiterhin direkt geschaltet werden. Die restapi erfährt das über die Statusmeldung des Geräts (Istwert) und gleicht den Sollwert an (5.2).
+
+### 3.2 Topics
+
+**Shelly (Gen2, unverändert):** Befehle an `<shelly-id>/rpc`, Ereignisse und Status auf `<shelly-id>/events/rpc`. Beide Topics sind in `api_mqtt_message_bus` schon eingetragen (Aliasse `iot_shelly/` und `iot_shelly_events/`).
+
+**ioBroker (neu, Adapter `mqtt-client`):**
+
+| Richtung | Topic | Inhalt |
+|---|---|---|
+| ioBroker → restapi | `iob/<state-pfad>` | Wert, nur mit `ack=true` (vom Gerät bestätigt), retained |
+| restapi → ioBroker | `iob/<state-pfad>/set` | neuer Wert, ioBroker setzt ihn mit `ack=false` |
+
+`<state-pfad>` ist die ID des States mit `/` statt `.`, z. B. State `govee.0.H6159_A1B2.power` → Topic `iob/govee/0/H6159_A1B2/power`. In ioBroker werden nur die States zum Veröffentlichen freigegeben, die die restapi braucht.
+
+## 4. Datenmodell
+
+### 4.1 Neue Tabelle `iot_point` (logische Punkte)
+
+| Feld | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | int, auto | ja | Primärschlüssel |
+| `name` | varchar(100) | ja | z. B. „Licht Flur“, eindeutig |
+| `room_id` | int | nein | → `iot_room` |
+| `capability` | varchar(20) | ja | `switch`, `sensor`, `contact`, `button` |
+| `device_id` | varchar(250) | nein | Herkunft Shelly: → `iot_device.id` |
+| `channel` | varchar(50) | nein | Herkunft Shelly: Kanal bzw. Eingang, z. B. `0` |
+| `sensor_id` | varchar(250) | nein | Herkunft Messwert: → `iot_sensor.id` |
+| `iob_state` | varchar(250) | nein | Herkunft ioBroker: State-ID, z. B. `govee.0.H6159_A1B2.power` |
+| `target_value` | varchar(50) | nein | Sollwert, schreibt nur die restapi |
+| `target_on` | datetime | nein | Zeitpunkt des Sollwerts |
+| `actual_value` | varchar(50) | nein | Istwert, schreibt nur das Gerät (über Plugins, 6) |
+| `actual_on` | datetime | nein | Zeitpunkt des Istwerts |
+| `last_event` | varchar(50) | nein | nur `button`: letztes Ereignis, z. B. `single_push` |
+| `is_enabled` | smallint | ja, Default -1 | `0`: Punkt wird nicht aktualisiert und löst nichts aus |
+
+**Herkunft:** Genau eine Herkunft ist gefüllt: `device_id` + `channel`, `sensor_id` oder `iob_state`. Ein Gerätetausch ändert nur die Herkunft, Regeln und UI bleiben gleich. Eine Herkunft darf nur einem Punkt zugeordnet sein (eindeutiger Schlüssel je Herkunft).
+
+**Werte:** Text in einer festen Schreibweise je Fähigkeit:
+
+| `capability` | Werte |
+|---|---|
+| `switch` | `on`, `off` |
+| `sensor` | Zahl mit Punkt als Dezimaltrennzeichen, z. B. `58.4` |
+| `contact` | `open`, `closed` |
+| `button` | kein Dauerwert, `actual_value` bleibt leer; Ereignis in `last_event` |
+
+**Schreibrechte:** `target_value` schreibt die restapi (Regeln, UI, MCP mit `update_record`). `actual_value`, `actual_on` und `last_event` schreiben nur die Plugins aus 6.1. Im Formular sind sie `disabled`.
+
+Beispiele:
+
+| id | name | capability | Herkunft | target_value | actual_value | last_event |
+|---|---|---|---|---|---|---|
+| 1 | Taster Flur | `button` | `shellyplusi4-…`, Eingang `0` | | | `single_push` |
+| 2 | Licht Flur | `switch` | `shellyplus1pm-…`, Kanal `0` | `on` | `on` | |
+| 3 | Bewegung Flur | `sensor` | `iot_sensor` `shellyblumotion-…` | | `1` | |
+| 4 | Licht Treppe | `switch` | `shellyplus2pm-…`, Kanal `1` | `off` | `off` | |
+| 5 | Licht Wohnzimmer Govee | `switch` | ioBroker `govee.0.H6159_A1B2.power` | `on` | `on` | |
+
+### 4.2 Neue Tabelle `iot_rule` (Regeln)
+
+| Feld | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | int, auto | ja | Primärschlüssel |
+| `name` | varchar(100) | ja | z. B. „Taster Flur schaltet Licht“ |
+| `is_enabled` | smallint | ja, Default -1 | Regel an/aus |
+| `trigger_point_id` | int | ja | → `iot_point`, auf diesen Punkt hört die Regel |
+| `trigger_value` | varchar(50) | ja | Wert, zu dem der Istwert wird, bzw. Ereignis bei `button` |
+| `action_point_id` | int | ja | → `iot_point`, dieser Punkt wird gesetzt |
+| `action_value` | varchar(50) | ja | `on`, `off` oder `toggle` |
+| `sorting` | int | ja, Default 100 | Reihenfolge, wenn mehrere Regeln passen |
+
+Beispiele:
+
+| id | name | trigger_point | trigger_value | action_point | action_value |
+|---|---|---|---|---|---|
+| 1 | Taster Flur schaltet Licht | Taster Flur | `single_push` | Licht Flur | `toggle` |
+| 2 | Bewegung macht Licht an | Bewegung Flur | `1` | Licht Flur | `on` |
+| 3 | Treppe folgt Flur | Licht Flur | `on` | Licht Treppe | `on` |
+
+Prüfung beim Speichern (`iot_rule_validate`): `action_point` muss die Fähigkeit `switch` haben, `action_value` muss `on`, `off` oder `toggle` sein, `trigger_point` und `action_point` dürfen nicht gleich sein.
+
+## 5. Mechanik: Soll und Ist
+
+### 5.1 Grundsatz
+
+| Feld | Wer schreibt | Folge |
+|---|---|---|
+| Sollwert | nur die restapi | das Plugin am Sollwert schickt den Befehl ans Gerät |
+| Istwert | nur das Gerät (über Plugins) | Sollwert wird angeglichen, Regeln werden geprüft |
+
+**Ein Schaltbefehl wird nur gesendet, wenn sich der Sollwert ändert und vom Istwert abweicht.** Nichts anderes sendet etwas.
+
+### 5.2 Festlegungen
+
+1. **Gesendet wird nur bei Soll ≠ Ist.** Das Plugin am Sollwert schickt den Befehl nur, wenn der neue Sollwert vom aktuellen Istwert abweicht.
+2. **Angleichen nach jeder Rückmeldung.** Ändert sich der Istwert, setzt das Plugin am Istwert den Sollwert auf denselben Wert, falls er abweicht. Weil danach Soll = Ist gilt, wird dabei nichts gesendet. So gleicht sich auch ein Schalten aus der Shelly-App oder ioBroker aus.
+3. **`toggle` rechnet vom Istwert aus.** Die Regel schreibt `Soll = on`, wenn der Istwert `off` ist, sonst `off`.
+4. **Soll ≠ Ist über längere Zeit heißt: Befehl nicht angekommen.** Das Gerät ist z. B. offline. In dieser Stufe nur sichtbar in der Tabelle, ein Alarm ist ein Folgethema.
+5. **Regeln prüfen nur bei echter Änderung.** Die Engine läuft, wenn sich der Istwert ändert, nicht bei jeder Statusmeldung mit gleichem Wert. Ausnahme `button`: Jedes Ereignis löst aus, auch zweimal dasselbe.
+
+### 5.3 Ablauf: Taster → Licht
+
+1. Shelly „Taster Flur“ meldet `single_push`. Das Plugin schreibt `last_event` und `actual_on` an Punkt 1.
+2. Das Plugin am Istwert ruft die Regel-Engine: Punkt 1, Ereignis `single_push`.
+3. Die Engine findet Regel 1 (`toggle` auf Licht Flur). Istwert Licht Flur ist `off`, also schreibt sie Sollwert `on`.
+4. Das Plugin am Sollwert sieht Soll `on` ≠ Ist `off` und schickt `Switch.Set` an den Shelly.
+5. Der Shelly schaltet und meldet `on`. Istwert von Licht Flur wird `on`.
+6. Angleichen: Sollwert ist schon `on`, es passiert nichts.
+7. Die Engine läuft für Licht Flur (`off` → `on`) und findet Regel 3: Sollwert Licht Treppe `on`, weiter wie ab Schritt 4.
+
+### 5.4 Ablauf: Schalten in der Shelly-App
+
+1. Der Shelly schaltet durch die App und meldet `on`. Istwert von Licht Flur wird `on`.
+2. Angleichen: Sollwert wird `on`. Soll = Ist, also wird nichts gesendet.
+3. Die Engine läuft für Licht Flur (`off` → `on`), genau wie in 5.3 Schritt 7.
+
+### 5.5 Bekannte Grenzen
+
+- **Alte Statusmeldung zwischen Befehl und Schalten:** Kommt eine ältere Meldung an, nachdem der Befehl gesendet, aber bevor das Gerät geschaltet hat, setzt das Angleichen den Sollwert kurz zurück. Der Befehl ist trotzdem unterwegs, die nächste Meldung stellt beides richtig.
+- **Rollback nach dem Senden:** Wird die Transaktion nach dem Senden zurückgerollt, ist der Befehl schon beim Gerät. Die Rückmeldung gleicht den Sollwert wieder an.
+- **Regeln im Kreis** („A an → B an“ und „B an → A an“) enden von selbst, weil der zweite Befehl keine Änderung mehr erzeugt. Regeln, die einen Punkt hin und her schalten („A an → B aus“ und „B aus → A aus …“ mit `toggle`), können pendeln. In dieser Stufe gibt es dagegen keinen Schutz außer dem Log, siehe 13.
+
+## 6. Plugins
+
+Alle Plugins haben die Form mit vier Argumenten (`execute(context, plugin_context, params, api)`), greifen nur über `api.db` auf Daten zu und schreiben Punkte über `api.db`, damit die Tabellen-Plugins an `iot_point` laufen.
+
+### 6.1 Istwert schreiben
+
+Die Herkunft bestimmt, wer den Istwert schreibt. Alle nutzen dafür das neue Hilfsmodul `iot_lib_point` (ohne `execute()`):
+
+- `set_actual(api, herkunft, value)`: sucht den Punkt zur Herkunft, schreibt `actual_value` und `actual_on`, nur wenn sich der Wert ändert. Kein Punkt zur Herkunft: nichts tun.
+- `set_event(api, herkunft, event)`: schreibt `last_event` und `actual_on`, immer.
+
+| Herkunft | Wer ruft | Änderung |
+|---|---|---|
+| Shelly-Kanal | `iot_plugin_shelly_notify_status` | ruft nach dem Schreiben von `iot_device_channel.channel_value` zusätzlich `set_actual(device_id, channel, on/off)` |
+| Messwert | `iot_setlast_value` (`iot_sensor_data` / `insert` / `before`) | ruft nach dem Setzen von `iot_sensor.last_value` zusätzlich `set_actual(sensor_id, wert)` |
+| Shelly-Taster | neu: `iot_plugin_shelly_button_event` (`iot_shelly_events` / `mqtt_message` / `after`) | liest `NotifyEvent` (`params.events[]` mit `component` = `input:<n>` und `event`) und ruft `set_event(device_id, n, event)` |
+| ioBroker | neu: `iot_plugin_iob_state` (`iot_iob` / `mqtt_message` / `after`) | leitet aus dem Topic die State-ID ab, rechnet den Wert um (`true`/`false` → `on`/`off`) und ruft `set_actual(iob_state, wert)` |
+
+Neuer Eintrag in `api_mqtt_message_bus`: Topic `iob/#`, Regex `^iob/.+$` ohne `/set` am Ende, Alias `iot_iob/`.
+
+### 6.2 Plugins an `iot_point`
+
+| Plugin | Ereignis | macht |
+|---|---|---|
+| `iot_point_before_update` | `iot_point` / `update` / `before` | liest für `affected_record_ids` den alten `actual_value`, `target_value` und `last_event` und legt sie unter `params['iot_point']` ab (`old_value` ist ohne Audit-Log nicht gefüllt) |
+| `iot_point_after_update` | `iot_point` / `update` / `after` | je betroffenem Punkt: **Istwert geändert** → Sollwert angleichen (5.2, 2), dann Aktion `iot_rule_execute`. **`last_event` geschrieben** → Aktion `iot_rule_execute`. **Sollwert geändert und ≠ Istwert** → `iot_lib_point.send(api, punkt, wert)` |
+
+`iot_point_after_update` hat `raise_exception: False`: Ein Fehler in einer Regel oder beim Senden wird protokolliert, der Istwert bleibt geschrieben.
+
+`iot_lib_point.send` je Herkunft:
+
+| Herkunft | MQTT |
+|---|---|
+| Shelly-Kanal | `<device_id>/rpc`: `{"id": …, "src": "iot_restapi/shelly/status", "method": "Switch.Set", "params": {"id": <channel>, "on": true/false}}` (wie `iot_action_shelly_mqtt`) |
+| ioBroker | `iob/<state-pfad>/set`: `true`/`false` |
+| Messwert | nichts, ein Sensor wird nicht geschaltet |
+
+### 6.3 Aktion `iot_rule_execute` (Regel-Engine)
+
+`api_event_handler`: `publisher=iot_rule_execute`, `event=execute`, `type=before`, synchron (`run_async=0`). Läuft damit im `msgservice` direkt nach der Meldung des Geräts.
+
+`input`: `{"point_id": 2, "old": "off", "new": "on"}` bzw. bei Tastern `{"point_id": 1, "event": "single_push"}`.
+
+1. Aktive Regeln mit `trigger_point_id = point_id` lesen, sortiert nach `sorting`.
+2. Regel passt, wenn `trigger_value` = `new` bzw. = `event`.
+3. Für jede passende Regel den Sollwert des `action_point` schreiben (`toggle` vom Istwert aus, 5.2, 3).
+4. `output`: `{"rules": [<id>, …]}` der ausgeführten Regeln.
+
+Die Engine schreibt nur Sollwerte. Gesendet wird über das Plugin am Sollwert (6.2).
+
+### 6.4 Registrierung (`api_event_handler`)
+
+Nächste freie ID am 19.12.2026: 10000052.
+
+| id | plugin_module_name | publisher | event | type |
+|---|---|---|---|---|
+| 10000052 | `iot_point_before_update` | `iot_point` | `update` | `before` |
+| 10000053 | `iot_point_after_update` | `iot_point` | `update` | `after` |
+| 10000054 | `iot_rule_execute` | `iot_rule_execute` | `execute` | `before` |
+| 10000055 | `iot_rule_validate` | `iot_rule` | `insert` | `before` |
+| 10000056 | `iot_rule_validate` | `iot_rule` | `update` | `before` |
+| 10000057 | `iot_plugin_shelly_button_event` | `iot_shelly_events` | `mqtt_message` | `after` |
+| 10000058 | `iot_plugin_iob_state` | `iot_iob` | `mqtt_message` | `after` |
+
+## 7. Metadaten in der restapi
+
+- `api_table`: `iot_point` (10033, Beschreibungsfeld `name`), `iot_rule` (10034, Beschreibungsfeld `name`), beide mit Beschreibung für MCP und Agenten (`api_table.description`).
+- Feldinstanzen mit Lookups: `room_id` → `iot_room`, `device_id` → `iot_device`, `sensor_id` → `iot_sensor`, `trigger_point_id` und `action_point_id` → `iot_point`. `actual_value`, `actual_on`, `last_event` und `target_on` mit `{"disabled": true}`.
+- Views `default` für beide Tabellen. Liste der Punkte mit Raum, Name, Sollwert, Istwert und Zeitpunkt.
+- Navigation in App 10000: „Punkte“ und „Regeln“.
+- Rechte wie bei `iot_room`.
+
+## 8. Voraussetzungen außerhalb der restapi
+
+- **Shellys:** Eingänge der Taster auf „detached“ stellen, MQTT mit RPC-Status-Benachrichtigungen aktivieren (wie heute).
+- **ioBroker:** Adapter `mqtt-client` auf den Broker der restapi, Präfix `iob/`, die benötigten States mit „publish“ (nur `ack=true`) und „subscribe“ auf `…/set` freigeben. Keine Skripte für Logik.
+
+## 9. Abnahmekriterien
+
+1. Ein Tastendruck auf „Taster Flur“ schaltet „Licht Flur“ um, Soll und Ist stehen danach auf demselben Wert.
+2. Ein zweiter Tastendruck schaltet wieder zurück (`toggle`).
+3. Schalten in der Shelly-App: Istwert und Sollwert von „Licht Flur“ folgen, es geht kein Befehl an den Shelly.
+4. Regel 3 („Treppe folgt Flur“) schaltet die Treppe mit, egal ob „Licht Flur“ über Taster oder App eingeschaltet wurde.
+5. Ein Statuswechsel einer Govee-Lampe in ioBroker erscheint als Istwert, ein Sollwert aus der restapi schaltet die Lampe.
+6. Statusmeldungen ohne Änderung lösen keine Regel aus.
+7. Ein Punkt mit `is_enabled=0` wird nicht aktualisiert und löst nichts aus.
+8. Geräte ohne Punkt verhalten sich wie bisher (`iot_device_channel`, `iot_sensor_data`).
+
+## 10. Tests
+
+`restapi/test/test_iot_point_rule.py` (DB, ohne Broker: `api.mqtt.publish` wird ersetzt und zeichnet auf):
+
+- `set_actual`: nur bei Änderung, Angleichen des Sollwerts, kein Senden beim Angleichen
+- Sollwert ≠ Istwert sendet genau einen Befehl, Sollwert = Istwert sendet nichts
+- Regel-Engine: Auswahl über `trigger_point_id`, `trigger_value`, `toggle` vom Istwert aus
+- Taster: gleiches Ereignis zweimal löst zweimal aus
+- Ablauf 5.3 und 5.4 von Anfang bis Ende mit nachgespielten MQTT-Meldungen
+- `iot_rule_validate`: ungültige Aktion, gleicher Punkt, falsche Fähigkeit
+
+Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
+
+## 11. Deployment
+
+1. Datenbanksicherung prüfen.
+2. `install.sql` der Lösung einspielen (`tools/solution.py`).
+3. Metadaten-Cache neu aufbauen (`tools/metadata.py`), danach die erste Zeile von `install/db/post_metacache.sql` des Core (wie bei `iot-room.md`, 9).
+4. restapi-Dienste neu starten, auch `msgservice` (liest `api_mqtt_message_bus` nur beim Start).
+5. Shellys und ioBroker wie in 8 einrichten, Punkte und Regeln im UI anlegen.
+
+**Rollback:** Regeln abschalten (`is_enabled=0`) bzw. Taster am Shelly wieder auf „gekoppelt“ stellen. Die neuen Tabellen können stehen bleiben, bestehende Tabellen ändern sich nicht.
+
+## 12. Offene Fragen
+
+1. **Instanz:** Läuft die Zentrale auf der Heim-Instanz? Zugriff von unterwegs dann über das MQTT-Relay (Remote-Aktionen).
+2. **Broker:** Eigener Mosquitto oder der MQTT-Server von ioBroker? Empfehlung: eigener Broker, damit die Shellys nicht vom Neustart von ioBroker abhängen.
+3. **Bewegungsmelder:** Kommen sie als Messwert über `iot_sensor` (Wert `1`/`0`) oder sollen sie eine eigene Fähigkeit `motion` mit `on`/`off` bekommen?
+4. **Weitere Fähigkeiten:** `dimmer`, `color`, `cover` für Govee und Rollläden. Braucht es sie schon in der ersten Stufe?
+
+## 13. Folgethemen
+
+- Bedingungen an Regeln (`iot_rule_condition`: Uhrzeit, Sonne, Zustand anderer Punkte)
+- mehrere Aktionen und Verzögerung (`iot_rule_action`, „aus nach 5 min“, Neustart bei erneutem Auslösen)
+- Szenen (`iot_scene`)
+- Quelle einer Änderung (restapi, App, ioBroker) und Pausieren der Automatik nach Bedienung von Hand
+- Zeit-Auslöser über `api_schedule`
+- Schutz gegen pendelnde Regeln (Höchstzahl Ausführungen je Regel und Minute)
+- Alarm, wenn Soll ≠ Ist länger als eine Grenze bleibt
+- Raumübersicht und Schaltflächen im Portal
+- Notbetrieb des Wandschalters per Shelly-Script, wenn keine MQTT-Verbindung besteht
