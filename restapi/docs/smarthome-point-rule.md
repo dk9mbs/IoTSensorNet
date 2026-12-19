@@ -30,10 +30,12 @@ Unverändert bleiben `iot_device`, `iot_device_channel`, `iot_sensor`, `iot_sens
 
 ## 3. Architektur
 
+**Heim-Instanz und eigener Broker** (entschieden 19.12.2026): Die Zentrale läuft auf der Heim-Instanz der restapi. Von unterwegs bzw. von der Prod-Instanz geht der Zugriff über das MQTT-Relay (Remote-Aktionen). Broker ist ein eigener Mosquitto, nicht der MQTT-Server von ioBroker, damit die Shellys nicht vom Neustart von ioBroker abhängen.
+
 | Teil | Aufgabe | Logik |
 |---|---|---|
 | restapi (Heim-Instanz) | Punkte, Soll/Ist, Regeln, UI | ja, die gesamte Logik |
-| MQTT-Broker | Nachrichten zwischen Shellys, ioBroker und restapi | nein |
+| Mosquitto (eigener Broker) | Nachrichten zwischen Shellys, ioBroker und restapi | nein |
 | Shellys (Gen2) | direkt am Broker, RPC über MQTT | nein |
 | ioBroker | Medienwandler für Govee und andere | nein |
 
@@ -87,6 +89,18 @@ Die Eingänge der Shellys laufen im Modus **„detached“**: Ein Tastendruck sc
 | `sensor` | Zahl mit Punkt als Dezimaltrennzeichen, z. B. `58.4` |
 | `contact` | `open`, `closed` |
 | `button` | kein Dauerwert, `actual_value` bleibt leer; Ereignis in `last_event` |
+
+**Bewegungsmelder** (vorläufig, 19.12.2026): als `sensor` über `iot_sensor` mit den Werten `1`/`0`, Regeln lösen auf `trigger_value` `1` aus. Eine eigene Fähigkeit `motion` (`on`/`off`) kommt erst, wenn die Anzeige im Portal es braucht.
+
+**Vorgesehen, nicht umgesetzt** (entschieden 19.12.2026): weitere Fähigkeiten für Govee und Rollläden. Das Datenmodell trägt sie schon, `target_value` und `actual_value` sind Text:
+
+| `capability` | Werte | später nötig |
+|---|---|---|
+| `dimmer` | `0` bis `100` (Helligkeit in Prozent), `0` = aus | `send` je Hersteller, `action_value` mit Zahl |
+| `color` | `#RRGGBB`, dazu Helligkeit wie `dimmer` | ein Punkt je Eigenschaft oder ein zusammengesetzter Wert, Entscheidung bei der Umsetzung |
+| `cover` | `0` bis `100` (Position, `0` = zu), dazu `stop` als Befehl | `send` mit `Cover.GoToPosition`/`Cover.Stop`, Istwert aus `cover:<n>` |
+
+In dieser Stufe lehnt `iot_rule_validate` diese Fähigkeiten als `action_point` ab, und `send` kennt nur `switch`.
 
 **Schreibrechte:** `target_value` schreibt die restapi (Regeln, UI, MCP mit `update_record`). `actual_value`, `actual_on` und `last_event` schreiben nur die Plugins aus 6.1. Im Formular sind sie `disabled`.
 
@@ -275,12 +289,14 @@ Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
 
 **Rollback:** Regeln abschalten (`is_enabled=0`) bzw. Taster am Shelly wieder auf „gekoppelt“ stellen. Die neuen Tabellen können stehen bleiben, bestehende Tabellen ändern sich nicht.
 
-## 12. Offene Fragen
+## 12. Entscheidungen
 
-1. **Instanz:** Läuft die Zentrale auf der Heim-Instanz? Zugriff von unterwegs dann über das MQTT-Relay (Remote-Aktionen).
-2. **Broker:** Eigener Mosquitto oder der MQTT-Server von ioBroker? Empfehlung: eigener Broker, damit die Shellys nicht vom Neustart von ioBroker abhängen.
-3. **Bewegungsmelder:** Kommen sie als Messwert über `iot_sensor` (Wert `1`/`0`) oder sollen sie eine eigene Fähigkeit `motion` mit `on`/`off` bekommen?
-4. **Weitere Fähigkeiten:** `dimmer`, `color`, `cover` für Govee und Rollläden. Braucht es sie schon in der ersten Stufe?
+| Nr. | Frage | Stand |
+|---|---|---|
+| 1 | Instanz | **Entschieden (19.12.2026):** Heim-Instanz, Zugriff von außen über das MQTT-Relay (3) |
+| 2 | Broker | **Entschieden (19.12.2026):** eigener Mosquitto (3) |
+| 3 | Bewegungsmelder | **Vorläufig (19.12.2026):** Messwert `1`/`0` über `iot_sensor`, Fähigkeit `motion` erst bei Bedarf (4.1) |
+| 4 | `dimmer`, `color`, `cover` | **Entschieden (19.12.2026):** im Datenmodell vorgesehen, nicht in dieser Stufe umgesetzt (4.1) |
 
 ## 13. Folgethemen
 
@@ -292,4 +308,5 @@ Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
 - Schutz gegen pendelnde Regeln (Höchstzahl Ausführungen je Regel und Minute)
 - Alarm, wenn Soll ≠ Ist länger als eine Grenze bleibt
 - Raumübersicht und Schaltflächen im Portal
+- Fähigkeiten `dimmer`, `color`, `cover` umsetzen (4.1), ggf. `motion`
 - Notbetrieb des Wandschalters per Shelly-Script, wenn keine MQTT-Verbindung besteht
