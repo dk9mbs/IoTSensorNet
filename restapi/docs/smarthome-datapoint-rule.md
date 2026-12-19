@@ -227,9 +227,9 @@ Startwerte (`INSERT IGNORE`):
 |---|---|---|
 | `ack` | Gerät hat bestätigt, Soll = Ist | `iot_datapoint_after_update`: Istwert gleich Sollwert, Sollwert an den Istwert angeglichen, oder neuer Sollwert gleich Istwert (nichts zu senden) |
 | `pending` | Befehl gesendet, Bestätigung steht aus | `iot_datapoint_after_update` nach dem Senden |
-| `nack` | keine Bestätigung | `iot_datapoint_after_update`, wenn das Senden fehlschlägt (z. B. Broker nicht erreichbar); `iot_datapoint_ack_timeout`, wenn `pending` länger als die Wartezeit steht (6.4) |
+| `nack` | keine Bestätigung | `iot_datapoint_after_update`, wenn das Senden fehlschlägt (z. B. Broker nicht erreichbar); `iot_datapoint_pending_timeout`, wenn `pending` länger als die Wartezeit steht (6.4) |
 
-- **Wartezeit:** Einstellung `iot.datapoint.ack_timeout_sec` (`api_setting`, Vorgabe 30). Die Prüfung läuft einmal pro Minute, ein `nack` erscheint deshalb bis zu etwa eineinhalb Minuten nach dem Senden.
+- **Wartezeit:** Einstellung `iot.datapoint.pending_timeout_sec` (`api_setting`, Vorgabe 30). Die Prüfung läuft einmal pro Minute, ein `nack` erscheint deshalb bis zu etwa eineinhalb Minuten nach dem Senden.
 - **Späte Bestätigung:** Kommt der Istwert nach einem `nack` doch noch, wird `ack_state` wieder `ack`.
 - **Nur Anzeige:** Bei `nack` wird nicht neu gesendet, kein Alarm ausgelöst und keine Regel gestartet (13).
 - **`ack_on`** wird bei jedem Wechsel von `ack_state` auf die aktuelle Zeit gesetzt.
@@ -370,11 +370,11 @@ Ein Plugin genügt: `iot_datapoint_after_update` (`iot_datapoint` / `update` / `
 
 Die Engine schreibt nur Sollwerte. Gesendet wird über das Plugin am Sollwert (6.2).
 
-### 6.4 Zeitprüfung `iot_datapoint_ack_timeout`
+### 6.4 Zeitprüfung `iot_datapoint_pending_timeout`
 
 `api_event_handler`: `publisher=$timer_every_minute`, `event=execute`, `type=after`, synchron (wie `iot_plugin_sensor_watchdog`).
 
-1. Datenpunkte mit `ack_state = pending` und `ack_on` älter als `iot.datapoint.ack_timeout_sec` lesen.
+1. Datenpunkte mit `ack_state = pending` und `ack_on` älter als `iot.datapoint.pending_timeout_sec` lesen.
 2. Für jeden `ack_state = nack` und `ack_on` setzen.
 
 Nicht neu senden, keine Regel, kein Alarm (4.4).
@@ -391,13 +391,13 @@ Nächste freie ID am 19.12.2026: 10000052.
 | 10000055 | `iot_rule_validate` | `iot_rule` | `update` | `before` |
 | 10000056 | `iot_datapoint_shelly` | `iot_shelly_events` | `mqtt_message` | `after` |
 | 10000057 | `iot_datapoint_iob` | `iot_iob` | `mqtt_message` | `after` |
-| 10000058 | `iot_datapoint_ack_timeout` | `$timer_every_minute` | `execute` | `after` |
+| 10000058 | `iot_datapoint_pending_timeout` | `$timer_every_minute` | `execute` | `after` |
 
 ## 7. Metadaten in der restapi
 
 - `api_table`: `iot_datapoint` (10033, Beschreibungsfeld `name`), `iot_rule` (10034, Beschreibungsfeld `name`), `iot_datapoint_capability` (10035, ID-Typ `string`, Beschreibungsfeld `name`), alle mit Beschreibung für MCP und Agenten (`api_table.description`).
 - Feldinstanzen mit Lookups: `capability` → `iot_datapoint_capability`, `room_id` → `iot_room`, `device_id` → `iot_device`, `sensor_id` → `iot_sensor`, `trigger_datapoint_id` und `action_datapoint_id` → `iot_datapoint`. `actual_value`, `actual_on`, `last_event`, `target_on`, `ack_state` und `ack_on` mit `{"disabled": true}`.
-- `api_setting`: `iot.datapoint.ack_timeout_sec` = `30` (`INSERT IGNORE`, Lösung 10000).
+- `api_setting`: `iot.datapoint.pending_timeout_sec` = `30` (`INSERT IGNORE`, Lösung 10000).
 - Views `default` für alle drei Tabellen. Liste der Datenpunkte mit Raum, Name, Sollwert, Istwert und Zeitpunkt.
 - Navigation in App 10000: „Datenpunkte“, „Regeln“ und „Fähigkeiten“.
 - Rechte wie bei `iot_room`.
@@ -430,7 +430,7 @@ Nächste freie ID am 19.12.2026: 10000052.
 - Sollwert ≠ Istwert sendet genau einen Befehl, Sollwert = Istwert sendet nichts
 - Regel-Engine: Auswahl über `trigger_datapoint_id`, `trigger_value`, `toggle` vom Istwert aus
 - Taster: gleiches Ereignis zweimal löst zweimal aus
-- `ack_state`: `pending` nach dem Senden, `ack` nach passendem Istwert, `nack` bei Fehler beim Senden, `iot_datapoint_ack_timeout` setzt alte `pending` auf `nack` und lässt junge stehen, späte Bestätigung setzt wieder `ack`
+- `ack_state`: `pending` nach dem Senden, `ack` nach passendem Istwert, `nack` bei Fehler beim Senden, `iot_datapoint_pending_timeout` setzt alte `pending` auf `nack` und lässt junge stehen, späte Bestätigung setzt wieder `ack`
 - `iot_datapoint_iob`: Objekt mit `ack=true` setzt den Istwert, `ack=false` und Payload ohne JSON werden übergangen, `true`/`false` → `on`/`off`
 - `iot_datapoint_shelly`: `NotifyStatus` nur mit `switch:0`, Teilmeldung ohne `output` (nichts tun), `NotifyEvent`
 - Abläufe 5.3 bis 5.5 von Anfang bis Ende mit nachgespielten MQTT-Meldungen
