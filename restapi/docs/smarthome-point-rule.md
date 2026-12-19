@@ -67,7 +67,7 @@ Die Eingänge der Shellys laufen im Modus **„detached“**: Ein Tastendruck sc
 | `id` | int, auto | ja | Primärschlüssel |
 | `name` | varchar(100) | ja | z. B. „Licht Flur“, eindeutig |
 | `room_id` | int | nein | → `iot_room` |
-| `capability` | varchar(20) | ja | `switch`, `sensor`, `contact`, `button` |
+| `capability` | varchar(20) | ja | → `iot_point_capability` (4.3), z. B. `switch`, `sensor`, `contact`, `button` |
 | `device_id` | varchar(250) | nein | Herkunft Shelly: → `iot_device.id` |
 | `channel` | varchar(50) | nein | Herkunft Shelly: Kanal bzw. Eingang, z. B. `0` |
 | `sensor_id` | varchar(250) | nein | Herkunft Messwert: → `iot_sensor.id` |
@@ -100,7 +100,7 @@ Die Eingänge der Shellys laufen im Modus **„detached“**: Ein Tastendruck sc
 | `color` | `#RRGGBB`, dazu Helligkeit wie `dimmer` | ein Punkt je Eigenschaft oder ein zusammengesetzter Wert, Entscheidung bei der Umsetzung |
 | `cover` | `0` bis `100` (Position, `0` = zu), dazu `stop` als Befehl | `send` mit `Cover.GoToPosition`/`Cover.Stop`, Istwert aus `cover:<n>` |
 
-In dieser Stufe lehnt `iot_rule_validate` diese Fähigkeiten als `action_point` ab, und `send` kennt nur `switch`.
+Sie stehen in `iot_point_capability` mit `is_enabled=0` (4.3). In dieser Stufe lehnt `iot_rule_validate` sie als `action_point` ab, und `send` kennt nur `switch`.
 
 **Schreibrechte:** `target_value` schreibt die restapi (Regeln, UI, MCP mit `update_record`). `actual_value`, `actual_on` und `last_event` schreiben nur die Plugins aus 6.1. Im Formular sind sie `disabled`.
 
@@ -136,6 +136,32 @@ Beispiele:
 | 3 | Treppe folgt Flur | Licht Flur | `on` | Licht Treppe | `on` |
 
 Prüfung beim Speichern (`iot_rule_validate`): `action_point` muss die Fähigkeit `switch` haben, `action_value` muss `on`, `off` oder `toggle` sein, `trigger_point` und `action_point` dürfen nicht gleich sein.
+
+### 4.3 Neue Tabelle `iot_point_capability` (Fähigkeiten)
+
+Stammdaten für `iot_point.capability`, wie `iot_floor`. Damit wird das Feld im Formular eine Auswahlliste, und die Datenbank lehnt unbekannte Werte ab (Fremdschlüssel `iot_point.capability` → `iot_point_capability.id`).
+
+| Feld | Typ | Pflicht | Beschreibung |
+|---|---|---|---|
+| `id` | varchar(20) | ja | Kürzel, Primärschlüssel, z. B. `switch` |
+| `name` | varchar(50) | ja | Bezeichnung, z. B. „Schalter“ |
+| `is_enabled` | smallint | ja, Default -1 | `0`: vorgesehen, aber in dieser Stufe ohne Wirkung |
+
+Startwerte (`INSERT IGNORE`):
+
+| `id` | `name` | `is_enabled` |
+|---|---|---|
+| `switch` | Schalter | -1 |
+| `sensor` | Messwert | -1 |
+| `contact` | Kontakt | -1 |
+| `button` | Taster | -1 |
+| `dimmer` | Dimmer | 0 |
+| `color` | Farbe | 0 |
+| `cover` | Rollladen | 0 |
+
+- **Nicht freigeschaltete Fähigkeit (`is_enabled=0`):** Ein Punkt damit lässt sich anlegen, ist aber ohne Wirkung wie ein Punkt mit `iot_point.is_enabled=0`: kein Istwert, kein Senden, keine Regeln.
+- **Später freischalten:** `dimmer`, `color` und `cover` werden mit der Umsetzung (13) auf `is_enabled=-1` gesetzt. Das Datenmodell ändert sich dafür nicht.
+- **Werte je Fähigkeit** stehen in 4.1, nicht in der Tabelle: Wie ein Wert aussieht, legt der Code für Senden und Istwert fest.
 
 ## 5. Mechanik: Soll und Ist
 
@@ -280,10 +306,10 @@ Nächste freie ID am 19.12.2026: 10000052.
 
 ## 7. Metadaten in der restapi
 
-- `api_table`: `iot_point` (10033, Beschreibungsfeld `name`), `iot_rule` (10034, Beschreibungsfeld `name`), beide mit Beschreibung für MCP und Agenten (`api_table.description`).
-- Feldinstanzen mit Lookups: `room_id` → `iot_room`, `device_id` → `iot_device`, `sensor_id` → `iot_sensor`, `trigger_point_id` und `action_point_id` → `iot_point`. `actual_value`, `actual_on`, `last_event` und `target_on` mit `{"disabled": true}`.
-- Views `default` für beide Tabellen. Liste der Punkte mit Raum, Name, Sollwert, Istwert und Zeitpunkt.
-- Navigation in App 10000: „Punkte“ und „Regeln“.
+- `api_table`: `iot_point` (10033, Beschreibungsfeld `name`), `iot_rule` (10034, Beschreibungsfeld `name`), `iot_point_capability` (10035, ID-Typ `string`, Beschreibungsfeld `name`), alle mit Beschreibung für MCP und Agenten (`api_table.description`).
+- Feldinstanzen mit Lookups: `capability` → `iot_point_capability`, `room_id` → `iot_room`, `device_id` → `iot_device`, `sensor_id` → `iot_sensor`, `trigger_point_id` und `action_point_id` → `iot_point`. `actual_value`, `actual_on`, `last_event` und `target_on` mit `{"disabled": true}`.
+- Views `default` für alle drei Tabellen. Liste der Punkte mit Raum, Name, Sollwert, Istwert und Zeitpunkt.
+- Navigation in App 10000: „Punkte“, „Regeln“ und „Fähigkeiten“.
 - Rechte wie bei `iot_room`.
 
 ## 8. Voraussetzungen außerhalb der restapi
