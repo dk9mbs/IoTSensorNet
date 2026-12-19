@@ -28,6 +28,8 @@ Nicht Teil dieser Stufe (siehe 13, Folgethemen):
 
 Unverändert bleiben `iot_device`, `iot_device_channel`, `iot_sensor`, `iot_sensor_data`, das Routing (`iot_device_routing`, `iot_sensor_routing`) und die bestehenden Aktionen wie `iot_action_device_switch`. Bestehende Dashboards und Auswertungen laufen weiter.
 
+Die bisherigen Plugins zum Schalten über MQTT (`iot_action_shelly_mqtt`, `iot_action_dk9mbs_mqtt`, `iot_action_gw`, `iot_plugin_shelly_sub_switsh_set`, `iot_plugin_dk9mbs_sub_switsh_set` mit `iot_lib_device_status`) gehören nicht zum Smarthome und werden auf der Heim-Instanz nicht genutzt. Sie senden an das Profil `default`. Das Smarthome sendet nur über `iot_lib_point.send` (6.2).
+
 ## 3. Architektur
 
 **Heim-Instanz und eigener Broker** (entschieden 19.12.2026): Die Zentrale läuft auf der Heim-Instanz der restapi. Von unterwegs bzw. von der Prod-Instanz geht der Zugriff über das MQTT-Relay (Remote-Aktionen). Broker ist ein eigener Mosquitto, nicht der MQTT-Server von ioBroker, damit die Shellys nicht vom Neustart von ioBroker abhängen.
@@ -39,15 +41,29 @@ Unverändert bleiben `iot_device`, `iot_device_channel`, `iot_sensor`, `iot_sens
 | Shellys (Gen2) | direkt am Broker, RPC über MQTT | nein |
 | ioBroker | Medienwandler für Govee und andere | nein |
 
-### 3.1 Wandschalter und Taster
+### 3.1 Broker-Profile (`api_mqtt_broker`)
+
+Die Heim-Instanz bindet zwei Broker an, jeder als eigenes Profil. `msgservice` hält je Profil eine eigene Verbindung, die Verbindungen sind voneinander unabhängig.
+
+| Profil | Broker | wofür |
+|---|---|---|
+| `smarthome` | interner Mosquitto | Shellys, ioBroker (`iob/…`), Senden über `iot_lib_point.send` |
+| `relay` | öffentlicher Broker | Remote-Aktionen zwischen den Instanzen (`docs/mqtt-relay.md` der restapi) |
+| `default` | wie bisher | vom Smarthome nicht genutzt |
+
+- **Empfangen:** Welcher Broker eine Meldung liefert, bestimmt die `broker_id` des Eintrags in `api_mqtt_message_bus`. Die Plugins selbst kennen den Broker nicht.
+- **Senden:** `iot_lib_point.send` ruft `api.mqtt.publish(..., broker="smarthome")` auf. Der Name steht fest im Code, eine eigene Einstellung gibt es nicht, solange es nur einen internen Broker gibt.
+- **Ausfall:** Ist der öffentliche Broker nicht erreichbar, schaltet das Smarthome weiter. Shellys und Regeln hängen nur am internen Broker.
+
+### 3.2 Wandschalter und Taster
 
 Die Eingänge der Shellys laufen im Modus **„detached“**: Ein Tastendruck schaltet am Shelly nichts, er meldet nur ein Ereignis (`single_push`, `double_push`, `long_push`) über MQTT. Geschaltet wird ausschließlich über eine Regel der restapi.
 
 Über die Shelly-App, die Govee-App oder ioBroker kann weiterhin direkt geschaltet werden. Die restapi erfährt das über die Statusmeldung des Geräts (Istwert) und gleicht den Sollwert an (5.2).
 
-### 3.2 Topics
+### 3.3 Topics
 
-**Shelly (Gen2, unverändert):** Befehle an `<shelly-id>/rpc`, Ereignisse und Status auf `<shelly-id>/events/rpc`. Beide Topics sind in `api_mqtt_message_bus` schon eingetragen (Aliasse `iot_shelly/` und `iot_shelly_events/`).
+**Shelly (Gen2, unverändert):** Befehle an `<shelly-id>/rpc`, Ereignisse und Status auf `<shelly-id>/events/rpc`. Beide Topics sind in `api_mqtt_message_bus` schon eingetragen (Aliasse `iot_shelly/` und `iot_shelly_events/`, IDs 100000001 und 100000004). Auf der Heim-Instanz bekommen sie `broker_id=smarthome` (11). Das `install.sql` der Lösung ändert sie nicht, weil andere Instanzen die Shellys weiter über `default` empfangen.
 
 **ioBroker (neu, Adapter `mqtt-client`):**
 
@@ -188,7 +204,7 @@ Beim Taster läuft die Regel-Engine **sofort**. Der Tastendruck ist selbst die R
 
 Beispiel: „Taster Flur“ wird gedrückt, „Licht Flur“ ist aus.
 
-1. Der Shelly des Tasters schaltet nichts (Modus „detached“, 3.1). Er meldet nur das Ereignis `single_push` über MQTT.
+1. Der Shelly des Tasters schaltet nichts (Modus „detached“, 3.2). Er meldet nur das Ereignis `single_push` über MQTT.
 2. Das Taster-Plugin schreibt `last_event = single_push` und `actual_on` an Punkt 1 („Taster Flur“).
 3. Das Plugin am Istwert ruft die Regel-Engine: Punkt 1, Ereignis `single_push`.
 4. Die Engine findet Regel 1 (`toggle` auf Licht Flur). Istwert Licht Flur ist `off`, also schreibt sie Sollwert `on`.
@@ -258,7 +274,9 @@ Die Herkunft bestimmt, wer den Istwert schreibt. Alle nutzen dafür das neue Hil
 | Shelly-Taster | neu: `iot_plugin_shelly_button_event` (`iot_shelly_events` / `mqtt_message` / `after`) | liest `NotifyEvent` (`params.events[]` mit `component` = `input:<n>` und `event`) und ruft `set_event(device_id, n, event)` |
 | ioBroker | neu: `iot_plugin_iob_state` (`iot_iob` / `mqtt_message` / `after`) | leitet aus dem Topic die State-ID ab, rechnet den Wert um (`true`/`false` → `on`/`off`) und ruft `set_actual(iob_state, wert)` |
 
-Neuer Eintrag in `api_mqtt_message_bus`: Topic `iob/#`, Regex `^iob/.+$` ohne `/set` am Ende, Alias `iot_iob/`.
+Neuer Eintrag in `api_mqtt_message_bus`: Topic `iob/#`, Regex `^iob/.+$` ohne `/set` am Ende, Alias `iot_iob/`, `broker_id=smarthome`.
+
+Damit der Verweis auf `api_mqtt_broker` gültig ist, legt das `install.sql` der Lösung die Zeile `smarthome` mit `INSERT IGNORE`, leerem Host und `is_enabled=0` an. Auf Instanzen ohne Smarthome bleibt sie inaktiv, `msgservice` übergeht dann ihre Einträge im Message-Bus. Zugangsdaten stehen nie im `install.sql`.
 
 ### 6.2 Plugins an `iot_point`
 
@@ -320,8 +338,9 @@ Nächste freie ID am 19.12.2026: 10000052.
 ## 8. Voraussetzungen
 
 - **restapi-Core:** ab Commit 378da0a (`old_value` bei `update` eines Datensatzes auch ohne Audit-Log, `docs/plugins.md`, „Alte Werte bei `update`“).
-- **Shellys:** Eingänge der Taster auf „detached“ stellen, MQTT mit RPC-Status-Benachrichtigungen aktivieren (wie heute).
-- **ioBroker:** Adapter `mqtt-client` auf den Broker der restapi, Präfix `iob/`, die benötigten States mit „publish“ (nur `ack=true`) und „subscribe“ auf `…/set` freigeben. Keine Skripte für Logik.
+- **Mosquitto (intern):** Paket `mosquitto` auf einem Rechner im Heimnetz, nur im Heimnetz erreichbar, ohne anonymen Zugang. Je ein Benutzer für restapi, Shellys und ioBroker, damit sich jeder Zugang einzeln sperren lässt.
+- **Shellys:** auf den internen Mosquitto umstellen (MQTT-Server, Benutzer der Shellys), Eingänge der Taster auf „detached“ stellen, MQTT mit RPC-Status-Benachrichtigungen aktivieren (wie heute).
+- **ioBroker:** Adapter `mqtt-client` auf den internen Mosquitto, Präfix `iob/`, die benötigten States mit „publish“ (nur `ack=true`) und „subscribe“ auf `…/set` freigeben. Keine Skripte für Logik.
 
 ## 9. Abnahmekriterien
 
@@ -353,17 +372,18 @@ Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
 1. Datenbanksicherung prüfen.
 2. `install.sql` der Lösung einspielen (`tools/solution.py`).
 3. Metadaten-Cache neu aufbauen (`tools/metadata.py`), danach die erste Zeile von `install/db/post_metacache.sql` des Core (wie bei `iot-room.md`, 9).
-4. restapi-Dienste neu starten, auch `msgservice` (liest `api_mqtt_message_bus` nur beim Start).
-5. Shellys und ioBroker wie in 8 einrichten, Punkte und Regeln im UI anlegen.
+4. Profil `smarthome` in `api_mqtt_broker` ausfüllen (Host, Port, Benutzer und Passwort der restapi) und aktivieren. Die Shelly-Einträge in `api_mqtt_message_bus` (100000001, 100000004) auf `broker_id=smarthome` stellen.
+5. restapi-Dienste neu starten, auch `msgservice` (liest `api_mqtt_broker` und `api_mqtt_message_bus` nur beim Start).
+6. Mosquitto, Shellys und ioBroker wie in 8 einrichten, Punkte und Regeln im UI anlegen.
 
-**Rollback:** Regeln abschalten (`is_enabled=0`) bzw. Taster am Shelly wieder auf „gekoppelt“ stellen. Die neuen Tabellen können stehen bleiben, bestehende Tabellen ändern sich nicht.
+**Rollback:** Regeln abschalten (`is_enabled=0`) bzw. Taster am Shelly wieder auf „gekoppelt“ stellen. Sollen die Shellys wieder über `default` laufen, die Shelly-Einträge im Message-Bus zurück auf `broker_id=default` stellen. Die neuen Tabellen können stehen bleiben, bestehende Tabellen ändern sich nicht.
 
 ## 12. Entscheidungen
 
 | Nr. | Frage | Stand |
 |---|---|---|
 | 1 | Instanz | **Entschieden (19.12.2026):** Heim-Instanz, Zugriff von außen über das MQTT-Relay (3) |
-| 2 | Broker | **Entschieden (19.12.2026):** eigener Mosquitto (3) |
+| 2 | Broker | **Entschieden (19.12.2026):** eigener Mosquitto als Profil `smarthome`, daneben `relay` für das MQTT-Relay; die alten Schalt-Plugins auf `default` werden nicht genutzt (3.1) |
 | 3 | Bewegungsmelder | **Vorläufig (19.12.2026):** Messwert `1`/`0` über `iot_sensor`, Fähigkeit `motion` erst bei Bedarf (4.1) |
 | 4 | `dimmer`, `color`, `cover` | **Entschieden (19.12.2026):** im Datenmodell vorgesehen, nicht in dieser Stufe umgesetzt (4.1) |
 
