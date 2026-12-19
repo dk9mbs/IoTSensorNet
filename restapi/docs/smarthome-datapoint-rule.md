@@ -28,7 +28,7 @@ Nicht Teil dieser Stufe (siehe 13, Folgethemen):
 
 Unverändert bleiben `iot_device`, `iot_device_channel`, `iot_sensor`, `iot_sensor_data`, das Routing (`iot_device_routing`, `iot_sensor_routing`) und die bestehenden Aktionen wie `iot_action_device_switch`. Bestehende Dashboards und Auswertungen laufen weiter.
 
-**Alte Shelly- und dk9mbs-Plugins:** Auf der Heim-Instanz werden die Plugins zum Schalten abgeschaltet, das Smarthome ersetzt sie (Handler-IDs aus dem `install.sql` der Lösung):
+**Alte Shelly- und dk9mbs-Plugins:** Die Plugins zum Schalten werden abgeschaltet, das Smarthome ersetzt sie (Handler-IDs aus dem `install.sql` der Lösung):
 
 | id | Plugin | bisher |
 |---|---|---|
@@ -37,7 +37,7 @@ Unverändert bleiben `iot_device`, `iot_device_channel`, `iot_sensor`, `iot_sens
 | 10000021 | `iot_action_dk9mbs_mqtt` | dk9mbs-Gerät schalten |
 | 10000013 | `iot_plugin_dk9mbs_sub_switsh_set` | Status von dk9mbs-Geräten melden |
 
-Abgeschaltet wird nur auf der Heim-Instanz (`api_event_handler.is_enabled=0`), das `install.sql` bleibt unverändert. Weiter laufen `iot_plugin_shelly_notify_status` (Shelly-Status in `iot_device` und `iot_device_channel`), `iot_setlast_value` (Messwerte) und `iot_plugin_shelly_ble_sensor` (Messwerte der Shelly-BLE-Sensoren). `iot_device` füllen die Agenten `nmap` und `shelly` aus dem Projekt IoT-Dashboard. Bei Shellys ist die ID der Hostname, z. B. `shelly1pmminig3-34b7dac7ebd4`, das ist zugleich ihre MQTT-Kennung.
+Das `install.sql` der Lösung legt sie für neue Instanzen nicht mehr an (die `INSERT` sind auskommentiert) und schaltet sie auf bestehenden Instanzen ab: `UPDATE api_event_handler SET is_enabled=0 WHERE id IN (10000008,10000009,10000013,10000021);`. Damit schaltet auch die Aktion `iot_action_device_switch` (und die Endpunkte `/iot/v1.0/device/…`) Shelly- und dk9mbs-Geräte nicht mehr, nur noch Tuya über `iot_action_gw`. Weiter laufen `iot_plugin_shelly_notify_status` (Shelly-Status in `iot_device` und `iot_device_channel`), `iot_setlast_value` (Messwerte) und `iot_plugin_shelly_ble_sensor` (Messwerte der Shelly-BLE-Sensoren). `iot_device` füllen die Agenten `nmap` und `shelly` aus dem Projekt IoT-Dashboard. Bei Shellys ist die ID der Hostname, z. B. `shelly1pmminig3-34b7dac7ebd4`, das ist zugleich ihre MQTT-Kennung.
 
 ## 3. Architektur
 
@@ -443,18 +443,18 @@ Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
 1. Datenbanksicherung prüfen.
 2. `install.sql` der Lösung einspielen (`tools/solution.py`).
 3. Metadaten-Cache neu aufbauen (`tools/metadata.py`), danach die erste Zeile von `install/db/post_metacache.sql` des Core (wie bei `iot-room.md`, 9).
-4. Profil `smarthome` in `api_mqtt_broker` ausfüllen (Host, Port, Benutzer und Passwort der restapi) und aktivieren. Im Message-Bus 100000001 und die dk9mbs-Einträge abschalten (3.3), 100000004 und 100000005 stehen schon über das `install.sql` auf `smarthome`. Die alten Shelly- und dk9mbs-Handler zum Schalten abschalten (2).
+4. Profil `smarthome` in `api_mqtt_broker` ausfüllen (Host, Port, Benutzer und Passwort der restapi) und aktivieren. Im Message-Bus 100000001 und die dk9mbs-Einträge abschalten (3.3), 100000004 und 100000005 stehen schon über das `install.sql` auf `smarthome`. Die alten Shelly- und dk9mbs-Handler schaltet das `install.sql` ab (2).
 5. restapi-Dienste neu starten, auch `msgservice` (liest `api_mqtt_broker` und `api_mqtt_message_bus` nur beim Start).
 6. Mosquitto, Shellys und ioBroker wie in 8 einrichten, Datenpunkte und Regeln im UI anlegen.
 
-**Rollback:** Regeln abschalten (`is_enabled=0`) bzw. Taster am Shelly wieder auf „gekoppelt“ stellen. Sollen die Shellys wieder wie bisher laufen, das `UPDATE` aus 3.3 aus dem `install.sql` nehmen, die Einträge im Message-Bus zurück auf `broker_id=default` stellen und die alten Handler wieder einschalten. Die neuen Tabellen können stehen bleiben, bestehende Tabellen ändern sich nicht.
+**Rollback:** Regeln abschalten (`is_enabled=0`) bzw. Taster am Shelly wieder auf „gekoppelt“ stellen. Sollen die Shellys wieder wie bisher laufen, das `UPDATE` aus 3.3 aus dem `install.sql` nehmen, die Einträge im Message-Bus zurück auf `broker_id=default` stellen das `UPDATE` für die alten Handler aus dem `install.sql` nehmen und die Handler wieder einschalten. Die neuen Tabellen können stehen bleiben, bestehende Tabellen ändern sich nicht.
 
 ## 12. Entscheidungen
 
 | Nr. | Frage | Stand |
 |---|---|---|
 | 1 | Instanz | **Entschieden (19.12.2026):** Heim-Instanz, Zugriff von außen über das MQTT-Relay (3) |
-| 2 | Broker | **Entschieden (19.12.2026):** eigener Mosquitto als Profil `smarthome`, daneben `relay` für das MQTT-Relay; die alten Shelly- und dk9mbs-Plugins werden auf der Heim-Instanz abgeschaltet (2) |
+| 2 | Broker | **Entschieden (19.12.2026):** eigener Mosquitto als Profil `smarthome`, daneben `relay` für das MQTT-Relay; die alten Shelly- und dk9mbs-Plugins schaltet das `install.sql` ab (2) |
 | 3 | Bewegungsmelder | **Vorläufig (19.12.2026):** Messwert `1`/`0` über `iot_sensor`, Fähigkeit `motion` erst bei Bedarf (4.1) |
 | 4 | `dimmer`, `color`, `cover` | **Entschieden (19.12.2026):** im Datenmodell vorgesehen, nicht in dieser Stufe umgesetzt (4.1) |
 
