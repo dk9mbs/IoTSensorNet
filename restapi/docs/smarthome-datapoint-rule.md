@@ -94,8 +94,18 @@ Das gilt für jede Instanz, auf der die Lösung installiert ist. Dort empfängt 
 
 | Richtung | Topic | Inhalt |
 |---|---|---|
-| ioBroker → restapi | `iob/<state-pfad>` | Wert, nur mit `ack=true` (vom Gerät bestätigt), retained |
-| restapi → ioBroker | `iob/<state-pfad>/set` | neuer Wert, ioBroker setzt ihn mit `ack=false` |
+| ioBroker → restapi | `iob/<state-pfad>` | State als Objekt (JSON), retained |
+| restapi → ioBroker | `iob/<state-pfad>/set` | nur der Wert, z. B. `true`; ioBroker setzt ihn mit `ack=false` |
+
+**Format „als Objekt“** (entschieden 19.12.2026): Im Adapter `mqtt-client` ist beim Veröffentlichen je State „als Objekt“ eingeschaltet. Die Payload ist dann der ganze State, nicht nur der Wert:
+
+```json
+{"val": true, "ack": true, "ts": 1766170000000, "q": 0, "from": "system.adapter.govee.0", "lc": 1766170000000}
+```
+
+- **Warum:** Ein Befehl der restapi ändert den State in ioBroker sofort, aber mit `ack=false`. Erst wenn das Gerät den Zustand bestätigt, steht er auf `ack=true`. Nur mit dem Objekt sieht die restapi den Unterschied. Mit dem reinen Wert hielte sie ihren eigenen Befehl für die Rückmeldung des Geräts, der Istwert stünde zu früh auf dem neuen Wert.
+- **Auswertung:** `iot_datapoint_iob` nimmt nur Meldungen mit `ack=true` als Istwert, `ack=false` wird übergangen. Gültig ist `val`, die übrigen Felder werden nicht gebraucht.
+- **Ein Topic je State:** Lässt der Adapter je State nur ein Topic für Senden und Empfangen zu, laufen Istwert und Befehl über dasselbe Topic. Das funktioniert trotzdem, weil die eigenen Befehle mit `ack=false` übergangen werden. Wie die Topics im Adapter tatsächlich aussehen, wird bei der Einrichtung an einem Govee-State geprüft (`mosquitto_sub -v -t 'iob/#'`), danach wird diese Tabelle angepasst.
 
 `<state-pfad>` ist die ID des States mit `/` statt `.`, z. B. State `govee.0.H6159_A1B2.power` → Topic `iob/govee/0/H6159_A1B2/power`. In ioBroker werden nur die States zum Veröffentlichen freigegeben, die die restapi braucht.
 
@@ -296,7 +306,7 @@ Die Herkunft bestimmt, wer den Istwert schreibt. Alle nutzen dafür das neue Hil
 |---|---|---|
 | Shelly-Kanal und Shelly-Taster | neu: `iot_datapoint_shelly` (`iot_shelly_events` / `mqtt_message` / `after`), läuft neben `iot_plugin_shelly_notify_status`, das unverändert bleibt | `NotifyStatus` und `NotifyFullStatus`: für jedes `switch:<n>` mit `output` `set_actual(src, n, on/off)`. Fehlt `output` (Teilmeldung, z. B. nur Leistung), nichts tun. `NotifyEvent`: für jedes Ereignis mit `component` = `input:<n>` `set_event(src, n, event)` |
 | Messwert | `iot_setlast_value` (`iot_sensor_data` / `insert` / `before`, bleibt) | ruft nach dem Setzen von `iot_sensor.last_value` zusätzlich `set_actual(sensor_id, wert)` |
-| ioBroker | neu: `iot_datapoint_iob` (`iot_iob` / `mqtt_message` / `after`) | leitet aus dem Topic die State-ID ab, rechnet den Wert um (`true`/`false` → `on`/`off`) und ruft `set_actual(iob_state, wert)` |
+| ioBroker | neu: `iot_datapoint_iob` (`iot_iob` / `mqtt_message` / `after`) | leitet aus dem Topic die State-ID ab, liest die Payload als JSON (3.3), übergeht sie bei `ack` ≠ `true` oder ohne `val`, rechnet `val` um (`true`/`false` → `on`/`off`, Zahlen unverändert) und ruft `set_actual(iob_state, wert)` |
 
 `src` ist die Kennung des Shellys in der Meldung und entspricht `iot_device.id`.
 
@@ -366,7 +376,7 @@ Nächste freie ID am 19.12.2026: 10000052.
 - **restapi-Core:** ab Commit 378da0a (`old_value` bei `update` eines Datensatzes auch ohne Audit-Log, `docs/plugins.md`, „Alte Werte bei `update`“).
 - **Mosquitto (intern):** Paket `mosquitto` auf einem Rechner im Heimnetz, nur im Heimnetz erreichbar, ohne anonymen Zugang. Je ein Benutzer für restapi, Shellys und ioBroker, damit sich jeder Zugang einzeln sperren lässt.
 - **Shellys:** auf den internen Mosquitto umstellen (MQTT-Server, Benutzer der Shellys), Eingänge der Taster auf „detached“ stellen, MQTT mit RPC-Status-Benachrichtigungen aktivieren (wie heute).
-- **ioBroker:** Adapter `mqtt-client` auf den internen Mosquitto, Präfix `iob/`, die benötigten States mit „publish“ (nur `ack=true`) und „subscribe“ auf `…/set` freigeben. Keine Skripte für Logik.
+- **ioBroker:** Adapter `mqtt-client` auf den internen Mosquitto, Präfix `iob/`, die benötigten States mit „publish“ „als Objekt“ (3.3) und „subscribe“ auf `…/set` freigeben. Keine Skripte für Logik.
 
 ## 9. Abnahmekriterien
 
@@ -388,6 +398,7 @@ Nächste freie ID am 19.12.2026: 10000052.
 - Sollwert ≠ Istwert sendet genau einen Befehl, Sollwert = Istwert sendet nichts
 - Regel-Engine: Auswahl über `trigger_datapoint_id`, `trigger_value`, `toggle` vom Istwert aus
 - Taster: gleiches Ereignis zweimal löst zweimal aus
+- `iot_datapoint_iob`: Objekt mit `ack=true` setzt den Istwert, `ack=false` und Payload ohne JSON werden übergangen, `true`/`false` → `on`/`off`
 - `iot_datapoint_shelly`: `NotifyStatus` nur mit `switch:0`, Teilmeldung ohne `output` (nichts tun), `NotifyEvent`
 - Abläufe 5.3 bis 5.5 von Anfang bis Ende mit nachgespielten MQTT-Meldungen
 - `iot_rule_validate`: ungültige Aktion, gleicher Datenpunkt, falsche Fähigkeit
