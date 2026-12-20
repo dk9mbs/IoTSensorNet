@@ -1,6 +1,6 @@
 # Spezifikation: Smarthome-Zentrale mit Datenpunkten und Regeln (`iot_datapoint`, `iot_rule`)
 
-Stand: 20.12.2026 · Status: Stufe 1 umgesetzt, Stufen 2 bis 4 offen (11.1) · Lösung: IoTSensorNet (10000)
+Stand: 20.12.2026 · Status: Stufen 1 und 2 umgesetzt, Stufen 3 und 4 offen (11.1) · Lösung: IoTSensorNet (10000)
 
 ## 1. Ziel
 
@@ -152,7 +152,7 @@ Die Basis meldet jeden Rauchmelder (Modell XS01-M, im Haus 12 Stück) mit fünf 
 | `ack_on` | datetime | nein | seit wann `ack_state` gilt |
 | `is_enabled` | smallint | ja, Default -1 | `0`: Datenpunkt wird nicht aktualisiert und löst nichts aus |
 
-**Herkunft:** Genau eine Herkunft ist gefüllt: `device_id` + `channel`, `sensor_id` oder `iob_state`. Ein Gerätetausch ändert nur die Herkunft, Regeln und UI bleiben gleich. Eine Herkunft darf nur einem Datenpunkt zugeordnet sein (eindeutiger Schlüssel je Herkunft).
+**Herkunft:** Genau eine Herkunft ist gefüllt: `device_id` + `channel`, `sensor_id` oder `iob_state`. Ein Gerätetausch ändert nur die Herkunft, Regeln und UI bleiben gleich. Eine Herkunft darf nur einem Datenpunkt zugeordnet sein (eindeutiger Schlüssel je Herkunft). Ausnahme Shelly: Ein Kanal kann einen Taster (Eingang `<n>`) und einen Schalter (`switch:<n>`) mit derselben Nummer tragen, z. B. ein Plus 1PM mit Wandschalter im Modus „detached“. Der Schlüssel ist deshalb `device_id` + `channel` + `capability`: Ereignisse gehen an den Datenpunkt mit Fähigkeit `button`, Statuswerte an den anderen.
 
 **Werte:** Text in einer festen Schreibweise je Fähigkeit:
 
@@ -510,12 +510,12 @@ Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
 | Stufe | Inhalt | Stand |
 |---|---|---|
 | 1 | `iot_datapoint`, `iot_datapoint_capability` mit Metadaten, `iot_lib_datapoint` (`set_actual`, `send` für Shelly), `iot_datapoint_shelly` (nur `NotifyStatus`/`NotifyFullStatus`), `iot_datapoint_after_update` (Istwert und Sollwert), `iot_datapoint_pending_timeout`, Einstellung `iot.datapoint.pending_timeout_sec`, Message-Bus 100000004/100000005 auf `smarthome` | umgesetzt (20.12.2026) |
-| 2 | `iot_rule`, `iot_rule_validate`, `iot_rule_execute`, Taster (`NotifyEvent`, `set_event`, `last_event`) | offen |
+| 2 | `iot_rule`, `iot_rule_validate`, `iot_rule_execute`, Taster (`NotifyEvent`, `set_event`, `last_event`), eindeutiger Schlüssel `device_id` + `channel` + `capability` | umgesetzt (20.12.2026) |
 | 3 | X-Sense: `iot_plugin_xsense_sensor`, Herkunft `sensor_id` in `iot_setlast_value` | offen |
 | 4 | ioBroker: `iob/#`, `iot_datapoint_iob`, `send` nach `iob/…/set` | offen |
 
-- **Regeln in Stufe 1:** `iot_datapoint_after_update` ruft `iot_rule_execute` schon auf, aber mit `required=False`. Solange die Aktion nicht registriert ist, passiert nichts. Stufe 2 muss das Plugin dafür nicht ändern.
-- **IDs für spätere Stufen:** `api_table` 10034 (`iot_rule`), Navigation 10022 („Regeln“), Ansichten 10041/10042 (`iot_rule`), Handler 10000053 bis 10000055, 10000057, 10000059.
+- **Regeln:** `iot_datapoint_after_update` ruft `iot_rule_execute` mit `required=False` auf. Ist der Handler auf einer Instanz abgeschaltet, laufen keine Regeln, Schalten und `ack_state` funktionieren weiter.
+- **IDs für spätere Stufen:** Handler 10000057 (`iot_datapoint_iob`), 10000059 (`iot_plugin_xsense_sensor`).
 - **Sollwert ohne Gerät:** `send` kennt in Stufe 1 nur Shelly-Kanäle. Ein Sollwert an einem Datenpunkt mit anderer Herkunft oder Fähigkeit ergibt `nack`.
 
 ### 11.2 Ablauf

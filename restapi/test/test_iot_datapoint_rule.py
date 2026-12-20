@@ -13,10 +13,12 @@ from services.database import DatabaseServices
 import iot_lib_datapoint
 import iot_datapoint_shelly
 import iot_datapoint_pending_timeout
+import iot_rule_execute
 
 #
 # Tests for docs/smarthome-datapoint-rule.md, stage 1 (iot_datapoint, switching
-# a Shelly with target/actual value and ack_state). Needs a database with the
+# a Shelly with target/actual value and ack_state) and stage 2 (iot_rule,
+# buttons). Needs a database with the
 # current install.sql and the metadata cache (tools/metadata.py). No broker:
 # api.mqtt.publish is replaced and records the messages.
 #
@@ -85,6 +87,7 @@ class TestIotDatapoint(unittest.TestCase):
         return rs.get_result()['id']
 
     def _cleanup(self):
+        self._delete("iot_rule", "name", f"{PREFIX}%", "like")
         self._delete("iot_datapoint", "name", f"{PREFIX}%", "like")
         self._delete("iot_device_channel", "device_id", DEVICE)
         self._delete("iot_device", "id", DEVICE)
@@ -98,6 +101,21 @@ class TestIotDatapoint(unittest.TestCase):
         params={key.replace("_", ":"): value for key, value in switches.items()}
         data={"src": device, "dst": "iot_restapi/shelly/status", "method": method, "params": params}
         call_plugin(iot_datapoint_shelly.execute, self.context, {}, {"data": data, "topic": f"{device}/events/rpc"})
+
+    def _shelly_event(self, channel, event, device=DEVICE):
+        data={"src": device, "dst": "iot_restapi/shelly/status", "method": "NotifyEvent",
+            "params": {"ts": 1766170000.0, "events": [{"component": f"input:{channel}", "id": channel, "event": event, "ts": 1766170000.0}]}}
+        call_plugin(iot_datapoint_shelly.execute, self.context, {}, {"data": data, "topic": f"{device}/events/rpc"})
+
+    def _rule(self, trigger, trigger_value, action, action_value, sorting=100, **fields):
+        return self._insert("iot_rule", name=f"{PREFIX} Regel {trigger}-{trigger_value}-{action}-{action_value}-{sorting}",
+            trigger_datapoint_id=trigger, trigger_value=trigger_value, action_datapoint_id=action,
+            action_value=action_value, sorting=sorting, **fields)
+
+    def _execute_rules(self, **input):
+        params={"input": input, "output": {}}
+        call_plugin(iot_rule_execute.execute, self.context, {}, params)
+        return params['output']['rules']
 
     def _set_ack(self, id, ack_state, seconds_ago):
         self._update("iot_datapoint", id, ack_state=ack_state,
@@ -287,6 +305,156 @@ class TestIotDatapoint(unittest.TestCase):
         dp=self._get(self.light)
         self.assertEqual((dp['target_value'], dp['actual_value'], dp['ack_state']), ("on", "on", "ack"))
         self.assertEqual(self.sent, [])
+
+    # --- stage 2: rule engine ---
+
+    def _button(self, channel="0"):
+        return self._insert("iot_datapoint", name=f"{PREFIX} Taster {channel}", capability="button", device_id=DEVICE, channel=channel)
+
+    def _second_light(self, name="Treppe", channel="1"):
+        return self._insert("iot_datapoint", name=f"{PREFIX} {name}", capability="switch", device_id=DEVICE, channel=channel)
+
+    def test_rule_engine_selects_by_trigger_and_value(self):
+        stairs=self._second_light()
+        hit=self._rule(self.light, "on", stairs, "on")
+        self._rule(self.light, "off", stairs, "off")
+        self._rule(stairs, "on", self.light, "off")
+
+        self.assertEqual(self._execute_rules(datapoint_id=self.light, old="off", new="on"), [hit])
+        self.assertEqual(self._get(stairs)['target_value'], "on")
+
+    def test_rule_engine_toggle_from_actual_value(self):
+        button=self._button()
+        rule=self._rule(button, "single_push", self.light, "toggle")
+
+        self._update("iot_datapoint", self.light, actual_value="on")
+        self.assertEqual(self._execute_rules(datapoint_id=button, event="single_push"), [rule])
+        self.assertEqual(self._get(self.light)['target_value'], "off")
+
+    def test_rule_engine_sorting_and_disabled_rule(self):
+        stairs=self._second_light()
+        hall=self._second_light("Diele", "2")
+        second=self._rule(self.light, "on", stairs, "on", sorting=20)
+        first=self._rule(self.light, "on", hall, "on", sorting=10)
+        self._rule(self.light, "on", hall, "off", sorting=30, is_enabled=0)
+
+        self.assertEqual(self._execute_rules(datapoint_id=self.light, new="on"), [first, second])
+        self.assertEqual(self._get(hall)['target_value'], "on")
+
+    def test_rule_engine_skips_disabled_action_datapoint(self):
+        stairs=self._second_light()
+        self._update("iot_datapoint", stairs, is_enabled=0)
+        self._rule(self.light, "on", stairs, "on")
+
+        self.assertEqual(self._execute_rules(datapoint_id=self.light, new="on"), [])
+
+    def test_rule_engine_numbers_match_without_decimals(self):
+        sensor=self._insert("iot_datapoint", name=f"{PREFIX} Rauch", capability="contact", iob_state=f"{PREFIX}.smoke")
+        rule=self._rule(sensor, "1", self.light, "on")
+
+        self.assertEqual(self._execute_rules(datapoint_id=sensor, old="0", new="1.0000"), [rule])
+
+    # --- stage 2: flows ---
+
+    def test_switch_and_button_on_the_same_channel(self):
+        button=self._button("0")
+        self._rule(button, "single_push", self.light, "toggle")
+
+        self._shelly_status(switch_0={"id": 0, "output": False})
+        self._shelly_event(0, "single_push")
+
+        self.assertEqual(self._get(button)['last_event'], "single_push")
+        self.assertEqual(self._get(button)['actual_value'], "")
+        self.assertEqual(self._get(self.light)['actual_value'], "off")
+        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(self.sent[0]['payload']['params'], {"id": 0, "on": True})
+
+    def test_flow_button_toggles_light_twice(self):
+        button=self._button("3")
+        self._rule(button, "single_push", self.light, "toggle")
+        self._shelly_status(switch_0={"id": 0, "output": False})
+
+        self._shelly_event(3, "single_push")
+        self.assertEqual(self._get(self.light)['ack_state'], "pending")
+        self._shelly_status(switch_0={"id": 0, "output": True})
+        self.assertEqual(self._get(self.light)['ack_state'], "ack")
+
+        # the same event again triggers again
+        self._shelly_event(3, "single_push")
+        self._shelly_status(switch_0={"id": 0, "output": False})
+
+        self.assertEqual([m['payload']['params']['on'] for m in self.sent], [True, False])
+        dp=self._get(self.light)
+        self.assertEqual((dp['target_value'], dp['actual_value'], dp['ack_state']), ("off", "off", "ack"))
+
+    def test_flow_other_event_does_not_match(self):
+        button=self._button("3")
+        self._rule(button, "single_push", self.light, "toggle")
+
+        self._shelly_event(3, "long_push")
+
+        self.assertEqual(self.sent, [])
+
+    def test_flow_light_follows_light_from_app_and_ui(self):
+        stairs=self._second_light()
+        self._rule(self.light, "on", stairs, "on")
+        self._shelly_status(switch_0={"id": 0, "output": False}, switch_1={"id": 1, "output": False})
+
+        # switched on in the Shelly app: the stairs follow
+        self._shelly_status(switch_0={"id": 0, "output": True})
+        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(self.sent[0]['payload']['params'], {"id": 1, "on": True})
+        self.assertEqual(self._get(stairs)['ack_state'], "pending")
+
+        # status without change triggers no rule
+        self._shelly_status(switch_0={"id": 0, "output": True})
+        self.assertEqual(len(self.sent), 1)
+
+        # off and on again over the UI: the rule runs only after the confirmation
+        self._shelly_status(switch_0={"id": 0, "output": False}, switch_1={"id": 1, "output": False})
+        self._ui_set_target(self.light, "on")
+        self.assertEqual(len(self.sent), 2)
+        self._shelly_status(switch_0={"id": 0, "output": True})
+        self.assertEqual(len(self.sent), 3)
+        self.assertEqual(self.sent[2]['payload']['params'], {"id": 1, "on": True})
+
+    def test_rules_in_a_circle_end(self):
+        stairs=self._second_light()
+        self._rule(self.light, "on", stairs, "on")
+        self._rule(stairs, "on", self.light, "on")
+        self._shelly_status(switch_0={"id": 0, "output": False}, switch_1={"id": 1, "output": False})
+
+        self._shelly_status(switch_0={"id": 0, "output": True})
+        self._shelly_status(switch_1={"id": 1, "output": True})
+
+        self.assertEqual(len(self.sent), 1)
+
+    # --- stage 2: iot_rule_validate ---
+
+    def _assert_rejected(self, fn, *args, **kwargs):
+        with self.assertRaises(Exception) as ctx:
+            fn(*args, **kwargs)
+        return str(ctx.exception)
+
+    def test_validate_rejects_invalid_action_value(self):
+        stairs=self._second_light()
+        self.assertIn("action_value", self._assert_rejected(self._rule, self.light, "on", stairs, "dim"))
+
+    def test_validate_rejects_same_datapoint(self):
+        self.assertIn("differ", self._assert_rejected(self._rule, self.light, "on", self.light, "off"))
+
+    def test_validate_rejects_action_without_switch(self):
+        button=self._button()
+        self.assertIn("switch", self._assert_rejected(self._rule, self.light, "on", button, "on"))
+
+    def test_validate_update_checks_stored_values(self):
+        stairs=self._second_light()
+        rule=self._rule(self.light, "on", stairs, "on")
+
+        self._update("iot_rule", rule, action_value="toggle")
+        self.assertIn("differ", self._assert_rejected(self._update, "iot_rule", rule, action_datapoint_id=self.light))
+        # an update without rule fields is not checked
+        self._update("iot_rule", rule, sorting=5)
 
     def _api(self):
         from core.context import ContextProxy

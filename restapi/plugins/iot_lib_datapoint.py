@@ -9,6 +9,9 @@ import random
 #
 # An origin is a dict with exactly one of:
 #   {"device_id": <iot_device.id>, "channel": <channel>}   Shelly
+# A Shelly channel can carry a button (input <n>) next to the switch of the
+# same number: events go to the datapoint with capability button, status
+# values to the other one.
 #   {"sensor_id": <iot_sensor.id>}                          measured value
 #   {"iob_state": <ioBroker state id>}                      ioBroker
 #
@@ -75,8 +78,8 @@ def _select(api, conditions):
         return None
     return rs.get_result()
 
-def _condition(api, name, value):
-    return f'<condition field="{name}" alias="d" value="{api.db.escape(value)}" operator="="/>'
+def _condition(api, name, value, operator="="):
+    return f'<condition field="{name}" alias="d" value="{api.db.escape(value)}" operator="{operator}"/>'
 
 #
 # Datapoint by id, or None.
@@ -85,13 +88,20 @@ def read(api, datapoint_id):
     return _select(api, [_condition(api, "id", datapoint_id)])
 
 #
-# Datapoint of an origin, or None.
+# Datapoint of an origin, or None. button=True: the button of a Shelly
+# input, otherwise the datapoint of the status value.
 #
-def read_by_origin(api, origin):
+def read_by_origin(api, origin, button=False):
     keys=[name for name in ORIGIN_FIELDS if origin.get(name)!=None]
     if keys==[] or ('device_id' in keys)!=('channel' in keys):
         raise ValueError(f"Invalid origin: {origin}")
-    return _select(api, [_condition(api, name, origin[name]) for name in keys])
+
+    conditions=[_condition(api, name, origin[name]) for name in keys]
+    if button:
+        conditions.append(_condition(api, "capability", "button"))
+    else:
+        conditions.append(_condition(api, "capability", "button", "neq"))
+    return _select(api, conditions)
 
 #
 # True if the datapoint and its capability are enabled.
@@ -129,6 +139,18 @@ def set_actual(api, origin, value):
         return False
 
     _update(api, datapoint['id'], {"actual_value": value, "actual_on": datetime.datetime.now()})
+    return True
+
+#
+# Writes the event of a button (last_event, actual_on), always, also the
+# same event twice: every event triggers the rules.
+#
+def set_event(api, origin, event):
+    datapoint=read_by_origin(api, origin, button=True)
+    if datapoint==None or not is_active(datapoint):
+        return False
+
+    _update(api, datapoint['id'], {"last_event": str(event), "actual_on": datetime.datetime.now()})
     return True
 
 #
