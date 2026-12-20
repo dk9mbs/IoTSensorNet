@@ -358,7 +358,7 @@ class TestIotDatapoint(unittest.TestCase):
         self.assertEqual(self._execute_rules(datapoint_id=self.light, new="on"), [])
 
     def test_rule_engine_numbers_match_without_decimals(self):
-        sensor=self._insert("iot_datapoint", name=f"{PREFIX} Rauch", capability="contact", iob_state=f"{PREFIX}.smoke")
+        sensor=self._insert("iot_datapoint", name=f"{PREFIX} Rauch", capability="sensor", iob_state=f"{PREFIX}.smoke")
         rule=self._rule(sensor, "1", self.light, "on")
 
         self.assertEqual(self._execute_rules(datapoint_id=sensor, old="0", new="1.0000"), [rule])
@@ -464,6 +464,34 @@ class TestIotDatapoint(unittest.TestCase):
         self.assertIn("differ", self._assert_rejected(self._update, "iot_rule", rule, action_datapoint_id=self.light))
         # an update without rule fields is not checked
         self._update("iot_rule", rule, sorting=5)
+
+    def _sensor_datapoint(self):
+        return self._insert("iot_datapoint", name=f"{PREFIX} Sensor", capability="sensor", device_id=DEVICE, channel="5")
+
+    def test_validate_trigger_value_of_switch(self):
+        stairs=self._second_light()
+        self.assertIn("trigger_value", self._assert_rejected(self._rule, self.light, "single_push", stairs, "on"))
+        self._rule(self.light, "off", stairs, "off")
+
+    def test_validate_trigger_value_of_button(self):
+        button=self._button()
+        self.assertIn("trigger_value", self._assert_rejected(self._rule, button, "on", self.light, "on"))
+        for event in ("single_push", "double_push", "long_push"):
+            self._rule(button, event, self.light, "toggle")
+
+    def test_validate_trigger_value_of_sensor(self):
+        sensor=self._sensor_datapoint()
+        self.assertIn("number", self._assert_rejected(self._rule, sensor, "on", self.light, "on"))
+        self.assertIn("written as 1", self._assert_rejected(self._rule, sensor, "1.0", self.light, "on"))
+        self._rule(sensor, "1", self.light, "on")
+        self._rule(sensor, "58.4", self.light, "off")
+
+    def test_validate_update_checks_trigger_value(self):
+        button=self._button()
+        rule=self._rule(button, "single_push", self.light, "toggle")
+        # a new trigger datapoint is checked against the stored trigger_value
+        self.assertIn("trigger_value", self._assert_rejected(self._update, "iot_rule", rule, trigger_datapoint_id=self._second_light()))
+        self.assertIn("trigger_value", self._assert_rejected(self._update, "iot_rule", rule, trigger_value="on"))
 
     # --- stage 3: X-Sense ---
 
