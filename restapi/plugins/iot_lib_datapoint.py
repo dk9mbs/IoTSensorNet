@@ -1,0 +1,178 @@
+import datetime
+import decimal
+import random
+
+#
+# Helper module (no execute) for the smart home datapoints (iot_datapoint,
+# docs/smarthome-datapoint-rule.md). Plugins import it, it is not registered
+# in api_event_handler.
+#
+# An origin is a dict with exactly one of:
+#   {"device_id": <iot_device.id>, "channel": <channel>}   Shelly
+#   {"sensor_id": <iot_sensor.id>}                          measured value
+#   {"iob_state": <ioBroker state id>}                      ioBroker
+#
+
+BROKER="smarthome"
+SHELLY_SRC="iot_restapi/shelly/status"
+
+ORIGIN_FIELDS=['device_id', 'channel', 'sensor_id', 'iob_state']
+
+FIELDS=['id', 'name', 'capability', 'device_id', 'channel', 'sensor_id', 'iob_state',
+    'target_value', 'actual_value', 'last_event', 'ack_state', 'is_enabled']
+
+class SendError(Exception):
+    pass
+
+#
+# Text form of a value: numbers without needless decimals (1.0000 -> 1,
+# 58.40 -> 58.4), booleans as on/off, everything else as text.
+#
+def normalize_value(value):
+    if value==None:
+        return None
+    if isinstance(value, bool):
+        return "on" if value else "off"
+    if isinstance(value, (int, float, decimal.Decimal)):
+        return _number(value)
+
+    text=str(value).strip()
+    try:
+        number=decimal.Decimal(text)
+    except decimal.InvalidOperation:
+        return text
+
+    if not number.is_finite():
+        return text
+    return _number(number)
+
+def _number(value):
+    number=decimal.Decimal(str(value))
+    if number==number.to_integral_value():
+        return str(number.quantize(decimal.Decimal(1)))
+    return format(number.normalize(), 'f')
+
+def _select(api, conditions):
+    fields="\n".join(f'<field name="{name}" table_alias="d"/>' for name in FIELDS)
+    filter="\n".join(conditions)
+    fetch=f"""
+    <restapi type="select">
+        <table name="iot_datapoint" alias="d"/>
+        <joins>
+            <join type="inner" table="iot_datapoint_capability" alias="c" condition="d.capability=c.id"/>
+        </joins>
+        <select>
+            {fields}
+            <field name="is_enabled" table_alias="c" alias="capability_is_enabled"/>
+        </select>
+        <filter type="and">
+            {filter}
+        </filter>
+    </restapi>
+    """
+    rs=api.db.fetchxml(fetch, run_as_system=True, fetch_mode=1)
+    if rs.get_eof():
+        return None
+    return rs.get_result()
+
+def _condition(api, name, value):
+    return f'<condition field="{name}" alias="d" value="{api.db.escape(value)}" operator="="/>'
+
+#
+# Datapoint by id, or None.
+#
+def read(api, datapoint_id):
+    return _select(api, [_condition(api, "id", datapoint_id)])
+
+#
+# Datapoint of an origin, or None.
+#
+def read_by_origin(api, origin):
+    keys=[name for name in ORIGIN_FIELDS if origin.get(name)!=None]
+    if keys==[] or ('device_id' in keys)!=('channel' in keys):
+        raise ValueError(f"Invalid origin: {origin}")
+    return _select(api, [_condition(api, name, origin[name]) for name in keys])
+
+#
+# True if the datapoint and its capability are enabled.
+#
+def is_active(datapoint):
+    return datapoint['is_enabled']!=0 and datapoint['capability_is_enabled']!=0
+
+def _update(api, datapoint_id, values):
+    fields="\n".join(f'<field name="{name}" value="{api.db.escape(value)}"/>' for name, value in values.items())
+    fetch=f"""
+    <restapi type="update">
+        <table name="iot_datapoint"/>
+        <fields>
+            {fields}
+        </fields>
+        <filter>
+            <condition field="id" value="{api.db.escape(datapoint_id)}"/>
+        </filter>
+    </restapi>
+    """
+    api.db.fetchxml(fetch, run_as_system=True)
+
+#
+# Writes the actual value of the datapoint of the origin, only if it changed.
+# The update of exactly one datapoint lets iot_datapoint_after_update see
+# old_value. Returns True if it wrote the value.
+#
+def set_actual(api, origin, value):
+    datapoint=read_by_origin(api, origin)
+    if datapoint==None or not is_active(datapoint):
+        return False
+
+    value=normalize_value(value)
+    if datapoint['actual_value']==value:
+        return False
+
+    _update(api, datapoint['id'], {"actual_value": value, "actual_on": datetime.datetime.now()})
+    return True
+
+#
+# Sets the target value of a datapoint (UI, rules). The command to the device
+# is sent by iot_datapoint_after_update.
+#
+def set_target(api, datapoint_id, value):
+    _update(api, datapoint_id, {"target_value": normalize_value(value), "target_on": datetime.datetime.now()})
+
+#
+# Writes ack_state and ack_on (and further fields without effect on the
+# plugins), only if ack_state changes.
+#
+def set_ack_state(api, datapoint, ack_state, **values):
+    if datapoint.get('ack_state')==ack_state and values=={}:
+        return
+    if datapoint.get('ack_state')!=ack_state:
+        values['ack_state']=ack_state
+        values['ack_on']=datetime.datetime.now()
+    _update(api, datapoint['id'], values)
+
+#
+# Sends the target value to the device. Raises SendError if the datapoint
+# can not be switched (capability, origin, value) or the broker fails.
+#
+def send(api, datapoint, value):
+    if datapoint['capability']!='switch':
+        raise SendError(f"Capability {datapoint['capability']} can not be sent")
+    if value not in ('on', 'off'):
+        raise SendError(f"Invalid value for a switch: {value}")
+
+    if datapoint.get('device_id'):
+        try:
+            channel=int(datapoint['channel'])
+        except (TypeError, ValueError):
+            raise SendError(f"Invalid channel: {datapoint['channel']}")
+
+        payload={"id": random.randint(1, 2**31-1), "src": SHELLY_SRC, "method": "Switch.Set",
+            "params": {"id": channel, "on": value=='on'}}
+        topic=f"{datapoint['device_id']}/rpc"
+    else:
+        raise SendError(f"Datapoint {datapoint['id']} has no origin that can be sent to")
+
+    try:
+        api.mqtt.publish(topic, api.json.dumps(payload), broker=BROKER)
+    except Exception as err:
+        raise SendError(f"Publish to {topic} failed: {err}")

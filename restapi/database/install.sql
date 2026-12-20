@@ -382,6 +382,58 @@ CREATE TABLE IF NOT EXISTS iot_sensor_routing (
     FOREIGN KEY(status_id) REFERENCES iot_sensor_routing_status(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 
+/* Smarthome: Datenpunkte (docs/smarthome-datapoint-rule.md, 4) */
+CREATE TABLE IF NOT EXISTS iot_datapoint_capability(
+    id varchar(20) NOT NULL COMMENT 'Short name, e.g. switch',
+    name varchar(50) NOT NULL COMMENT 'Name, e.g. Schalter',
+    is_enabled smallint NOT NULL DEFAULT '-1' COMMENT '0: planned, without effect in this stage',
+    PRIMARY KEY(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
+INSERT IGNORE INTO iot_datapoint_capability (id,name,is_enabled) VALUES ('switch','Schalter',-1);
+INSERT IGNORE INTO iot_datapoint_capability (id,name,is_enabled) VALUES ('sensor','Messwert',-1);
+INSERT IGNORE INTO iot_datapoint_capability (id,name,is_enabled) VALUES ('contact','Kontakt',-1);
+INSERT IGNORE INTO iot_datapoint_capability (id,name,is_enabled) VALUES ('button','Taster',-1);
+INSERT IGNORE INTO iot_datapoint_capability (id,name,is_enabled) VALUES ('dimmer','Dimmer',0);
+INSERT IGNORE INTO iot_datapoint_capability (id,name,is_enabled) VALUES ('color','Farbe',0);
+INSERT IGNORE INTO iot_datapoint_capability (id,name,is_enabled) VALUES ('cover','Rollladen',0);
+
+CREATE TABLE IF NOT EXISTS iot_datapoint(
+    id int NOT NULL AUTO_INCREMENT,
+    name varchar(100) NOT NULL COMMENT 'Name, e.g. Licht Flur',
+    room_id int NULL COMMENT 'Room references iot_room',
+    capability varchar(20) NOT NULL COMMENT 'References iot_datapoint_capability',
+    device_id varchar(250) NULL COMMENT 'Origin Shelly: references iot_device',
+    channel varchar(50) NULL COMMENT 'Origin Shelly: channel or input, e.g. 0',
+    sensor_id varchar(250) NULL COMMENT 'Origin measured value: references iot_sensor',
+    iob_state varchar(250) NULL COMMENT 'Origin ioBroker: state id',
+    target_value varchar(50) NULL COMMENT 'Target value, written only by the restapi',
+    target_on datetime NULL,
+    actual_value varchar(50) NULL COMMENT 'Actual value, written only by the device',
+    actual_on datetime NULL,
+    last_event varchar(50) NULL COMMENT 'Only button: last event, e.g. single_push',
+    ack_state varchar(10) NULL COMMENT 'ack, pending, nack, empty without target value',
+    ack_on datetime NULL,
+    is_enabled smallint NOT NULL DEFAULT '-1',
+    created_on timestamp default CURRENT_TIMESTAMP NOT NULL,
+    PRIMARY KEY(id),
+    UNIQUE KEY unique_key_iot_datapoint_name (name),
+    UNIQUE KEY unique_key_iot_datapoint_device (device_id, channel),
+    UNIQUE KEY unique_key_iot_datapoint_sensor (sensor_id),
+    UNIQUE KEY unique_key_iot_datapoint_iob (iob_state),
+    KEY key_iot_datapoint_ack (ack_state, ack_on),
+    CONSTRAINT fk_iot_datapoint_room_id FOREIGN KEY(room_id) REFERENCES iot_room(id),
+    CONSTRAINT fk_iot_datapoint_capability FOREIGN KEY(capability) REFERENCES iot_datapoint_capability(id),
+    CONSTRAINT fk_iot_datapoint_device_id FOREIGN KEY(device_id) REFERENCES iot_device(id),
+    CONSTRAINT fk_iot_datapoint_sensor_id FOREIGN KEY(sensor_id) REFERENCES iot_sensor(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
+/* System field of the restapi, otherwise only created by api_proc_prepare_api_tables() of the core install */
+ALTER TABLE iot_datapoint_capability ADD COLUMN IF NOT EXISTS sys_row_id varchar(50) NOT NULL DEFAULT UUID();
+ALTER TABLE iot_datapoint_capability ADD UNIQUE KEY IF NOT EXISTS unique_key_iot_datapoint_capability_sys_row_id (sys_row_id);
+ALTER TABLE iot_datapoint ADD COLUMN IF NOT EXISTS sys_row_id varchar(50) NOT NULL DEFAULT UUID();
+ALTER TABLE iot_datapoint ADD UNIQUE KEY IF NOT EXISTS unique_key_iot_datapoint_sys_row_id (sys_row_id);
+
 CREATE TABLE IF NOT EXISTS iot_log_source (
     id int NOT NULL,
     name varchar(50) NOT NULL,
@@ -745,6 +797,19 @@ INSERT IGNORE INTO api_table(id,alias,table_name,id_field_name,id_field_type,des
     VALUES
     (10032,'iot_floor','iot_floor','id','string','name',10000);
 
+/* Smarthome (docs/smarthome-datapoint-rule.md, 7); 10034 is reserved for iot_rule */
+INSERT IGNORE INTO api_table(id,alias,table_name,id_field_name,id_field_type,desc_field_name,description,solution_id)
+    VALUES
+    (10033,'iot_datapoint','iot_datapoint','id','int','name',
+    'Logical datapoint of the smart home (e.g. a light, a button, a sensor) with target value (target_value, written by the restapi, sends the command to the device) and actual value (actual_value, written only by the device). ack_state shows whether the device confirmed the target value: ack, pending or nack. Exactly one origin is set: device_id+channel (Shelly), sensor_id (iot_sensor) or iob_state (ioBroker).',
+    10000);
+
+INSERT IGNORE INTO api_table(id,alias,table_name,id_field_name,id_field_type,desc_field_name,description,solution_id)
+    VALUES
+    (10035,'iot_datapoint_capability','iot_datapoint_capability','id','string','name',
+    'Capabilities of smart home datapoints (switch, sensor, contact, button, ...). is_enabled=0: planned, without effect.',
+    10000);
+
 
 INSERT IGNORE INTO api_table_field (table_id,label,name,type_id,control_config) VALUES(10017, 'ID','id','int','{"disabled": true}');
 INSERT IGNORE INTO api_table_field (table_id,label,name,type_id,control_config) VALUES(10017, 'Erstellt am','created_on','datetime','{"disabled": true}');
@@ -892,6 +957,30 @@ call api_proc_create_table_field_instance(10031,500, 'created_on','Erstellt am',
 call api_proc_create_table_field_instance(10032,100, 'id','Kürzel','string',1,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10032,200, 'name','Bezeichnung','string',1,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10032,300, 'level','Reihenfolge','int',14,'{"disabled": false}', @out_value);
+
+/* iot_datapoint */
+call api_proc_create_table_field_instance(10033,100, 'id','ID','int',14,'{"disabled": true}', @out_value);
+call api_proc_create_table_field_instance(10033,200, 'name','Bezeichnung','string',1,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10033,300, 'room_id','Raum','int',2,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10033,400, 'capability','Fähigkeit','string',2,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10033,500, 'device_id','Gerät (Shelly)','string',2,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10033,600, 'channel','Kanal','string',1,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10033,700, 'sensor_id','Sensor','string',2,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10033,800, 'iob_state','ioBroker-State','string',1,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10033,900, 'target_value','Sollwert','string',1,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10033,1000, 'target_on','Sollwert von','datetime',9,'{"disabled": true}', @out_value);
+call api_proc_create_table_field_instance(10033,1100, 'actual_value','Istwert','string',1,'{"disabled": true}', @out_value);
+call api_proc_create_table_field_instance(10033,1200, 'actual_on','Istwert von','datetime',9,'{"disabled": true}', @out_value);
+call api_proc_create_table_field_instance(10033,1300, 'last_event','Letztes Ereignis','string',1,'{"disabled": true}', @out_value);
+call api_proc_create_table_field_instance(10033,1400, 'ack_state','Bestätigung','string',1,'{"disabled": true}', @out_value);
+call api_proc_create_table_field_instance(10033,1500, 'ack_on','Bestätigung von','datetime',9,'{"disabled": true}', @out_value);
+call api_proc_create_table_field_instance(10033,1600, 'is_enabled','Aktiv','int',19,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10033,1700, 'created_on','Erstellt am','datetime',9,'{"disabled": true}', @out_value);
+
+/* iot_datapoint_capability */
+call api_proc_create_table_field_instance(10035,100, 'id','Kürzel','string',1,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10035,200, 'name','Bezeichnung','string',1,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10035,300, 'is_enabled','Aktiv','int',19,'{"disabled": false}', @out_value);
 
 /* iot_device_routing */
 call api_proc_create_table_field_instance(10017,100, 'id','ID','int',14,'{"disabled": true}', @out_value);
@@ -1060,6 +1149,12 @@ INSERT IGNORE INTO api_group_permission (group_id,table_id,mode_create,mode_read
 INSERT IGNORE INTO api_group_permission (group_id,table_id,mode_create,mode_read,mode_update,solution_id)
     VALUES
     (10000,10032,0,-1,0,10000);
+INSERT IGNORE INTO api_group_permission (group_id,table_id,mode_create,mode_read,mode_update,solution_id)
+    VALUES
+    (10000,10033,0,-1,0,10000);
+INSERT IGNORE INTO api_group_permission (group_id,table_id,mode_create,mode_read,mode_update,solution_id)
+    VALUES
+    (10000,10035,0,-1,0,10000);
 
 
 
@@ -1164,6 +1259,12 @@ INSERT IGNORE INTO api_group_permission (group_id,table_id,mode_create,mode_read
 INSERT IGNORE INTO api_group_permission (group_id,table_id,mode_create,mode_read,mode_update,mode_delete,solution_id)
     VALUES
     (10001,10032,-1,-1,-1,-1,10000);
+INSERT IGNORE INTO api_group_permission (group_id,table_id,mode_create,mode_read,mode_update,mode_delete,solution_id)
+    VALUES
+    (10001,10033,-1,-1,-1,-1,10000);
+INSERT IGNORE INTO api_group_permission (group_id,table_id,mode_create,mode_read,mode_update,mode_delete,solution_id)
+    VALUES
+    (10001,10035,-1,-1,-1,-1,10000);
 
 
 
@@ -1248,6 +1349,19 @@ INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type
 INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
     VALUES (10000051,'iot_sensor_throttle','iot_sensor_data','insert','after',200,0,10000);
 
+/* Smarthome (docs/smarthome-datapoint-rule.md, 6.5); 10000053-10000055, 10000057, 10000059 follow with the later stages */
+INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
+    VALUES (10000052,'iot_datapoint_after_update','iot_datapoint','update','after',100,0,10000);
+
+INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
+    VALUES (10000056,'iot_datapoint_shelly','iot_shelly_events','mqtt_message','after',110,0,10000);
+
+INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
+    VALUES (10000058,'iot_datapoint_pending_timeout','$timer_every_minute','execute','after',100,0,10000);
+
+INSERT IGNORE INTO api_setting (setting,value,description,solution_id)
+    VALUES ('iot.datapoint.pending_timeout_sec','30','Smarthome: seconds until a sent target value without confirmation becomes nack',10000);
+
 
 
 
@@ -1318,6 +1432,12 @@ INSERT IGNORE INTO api_ui_app_nav_item(id, app_id,name,url,type_id,solution_id) 
 INSERT IGNORE INTO api_ui_app_nav_item(id, app_id,name,url,type_id,solution_id) VALUES (
 10020,10000,'Etagen','/ui/v1.0/data/view/iot_floor/default',1,10000);
 
+INSERT IGNORE INTO api_ui_app_nav_item(id, app_id,name,url,type_id,solution_id) VALUES (
+10021,10000,'Datenpunkte','/ui/v1.0/data/view/iot_datapoint/default',1,10000);
+
+INSERT IGNORE INTO api_ui_app_nav_item(id, app_id,name,url,type_id,solution_id) VALUES (
+10023,10000,'Fähigkeiten','/ui/v1.0/data/view/iot_datapoint_capability/default',1,10000);
+
 
 INSERT IGNORE INTO api_mqtt_message_bus (id, topic, regex, alias, solution_id) VALUES (100000001, '+/rpc', '^shelly.*/rpc$', 'iot_shelly/',10000);
 UPDATE api_mqtt_message_bus SET regex='^shelly.*-[0-9a-z]{12,}\/rpc$' WHERE id=100000001 AND regex='^shelly.*/rpc$';
@@ -1334,6 +1454,9 @@ INSERT IGNORE INTO api_mqtt_broker (id, name, host, is_enabled, solution_id) VAL
 -- Smarthome: X-Sense-Rauchmelder (Basis SBS50, Home-Assistant-MQTT), nur Topics der Basis
 INSERT IGNORE INTO api_mqtt_message_bus (id, topic, regex, alias, broker_id, solution_id)
     VALUES (100000006, 'homeassistant/binary_sensor/#', '^homeassistant/binary_sensor/SBS50[^/]*/[^/]+/(state|config)$', 'iot_xsense/', 'smarthome', 10000);
+
+-- Smarthome: Shelly-Meldungen kommen vom internen Broker (docs/smarthome-datapoint-rule.md, 3.3)
+UPDATE api_mqtt_message_bus SET broker_id='smarthome' WHERE id IN (100000004,100000005);
 
 
 /* Listviews */
@@ -1914,5 +2037,76 @@ INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,soluti
     <select>
         <field name="id" table_alias="f" alias="id"/>
         <field name="name" table_alias="f" alias="name"/>
+    </select>
+</restapi>');
+
+/* iot_datapoint */
+INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,solution_id,fetch_xml) VALUES (
+10039,'LISTVIEW','default',10033,'id',10000,'<restapi type="select">
+    <table name="iot_datapoint" alias="d"/>
+    <filter type="or">
+        <condition field="name" alias="d" value="$$query$$" operator="$$operator$$"/>
+        <condition field="device_id" alias="d" value="$$query$$" operator="$$operator$$"/>
+        <condition field="sensor_id" alias="d" value="$$query$$" operator="$$operator$$"/>
+        <condition field="iob_state" alias="d" value="$$query$$" operator="$$operator$$"/>
+    </filter>
+    <joins>
+        <join type="left" table="iot_room" alias="r" condition="d.room_id=r.id"/>
+    </joins>
+    <orderby>
+        <field name="name" alias="r" sort="ASC"/>
+        <field name="name" alias="d" sort="ASC"/>
+    </orderby>
+    <select>
+        <field name="id" table_alias="d" alias="id" header="ID"/>
+        <field name="name" table_alias="r" alias="room_name" header="Raum"/>
+        <field name="name" table_alias="d" alias="name" header="Datenpunkt"/>
+        <field name="capability" table_alias="d" alias="capability" header="Fähigkeit"/>
+        <field name="target_value" table_alias="d" alias="target_value" header="Soll"/>
+        <field name="actual_value" table_alias="d" alias="actual_value" header="Ist"/>
+        <field name="ack_state" table_alias="d" alias="ack_state" header="Bestätigung"/>
+        <field name="actual_on" table_alias="d" alias="actual_on" header="Ist von"/>
+        <field name="is_enabled" table_alias="d" alias="is_enabled" header="Aktiv"/>
+    </select>
+</restapi>');
+
+INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,solution_id,fetch_xml) VALUES (
+10040,'SELECTVIEW','default',10033,'id',10000,'<restapi type="select">
+    <table name="iot_datapoint" alias="d"/>
+    <orderby>
+        <field name="name" alias="d" sort="ASC"/>
+    </orderby>
+    <select>
+        <field name="id" table_alias="d" alias="id"/>
+        <field name="name" table_alias="d" alias="name"/>
+    </select>
+</restapi>');
+
+/* iot_datapoint_capability */
+INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,solution_id,fetch_xml) VALUES (
+10043,'LISTVIEW','default',10035,'id',10000,'<restapi type="select">
+    <table name="iot_datapoint_capability" alias="c"/>
+    <filter type="or">
+        <condition field="name" alias="c" value="$$query$$" operator="$$operator$$"/>
+    </filter>
+    <orderby>
+        <field name="id" alias="c" sort="ASC"/>
+    </orderby>
+    <select>
+        <field name="id" table_alias="c" alias="id" header="Kürzel"/>
+        <field name="name" table_alias="c" alias="name" header="Bezeichnung"/>
+        <field name="is_enabled" table_alias="c" alias="is_enabled" header="Aktiv"/>
+    </select>
+</restapi>');
+
+INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,solution_id,fetch_xml) VALUES (
+10044,'SELECTVIEW','default',10035,'id',10000,'<restapi type="select">
+    <table name="iot_datapoint_capability" alias="c"/>
+    <orderby>
+        <field name="id" alias="c" sort="ASC"/>
+    </orderby>
+    <select>
+        <field name="id" table_alias="c" alias="id"/>
+        <field name="name" table_alias="c" alias="name"/>
     </select>
 </restapi>');
