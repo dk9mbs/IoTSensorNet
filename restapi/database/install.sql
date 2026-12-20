@@ -1012,8 +1012,8 @@ call api_proc_create_table_field_instance(10034,100, 'id','ID','int',14,'{"disab
 call api_proc_create_table_field_instance(10034,200, 'name','Bezeichnung','string',1,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10034,300, 'trigger_datapoint_id','Auslöser','int',2,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10034,400, 'trigger_value','Auslösewert','string',1,'{"disabled": false}', @out_value);
-call api_proc_create_table_field_instance(10034,500, 'action_datapoint_id','Aktion auf','int',2,'{"disabled": false}', @out_value);
-call api_proc_create_table_field_instance(10034,600, 'action_value','Aktion','string',1,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10034,500, 'action_datapoint_id','Ziel-Datenpunkt','int',2,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10034,600, 'action_value','Schaltbefehl (on/off/toggle)','string',1,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10034,700, 'sorting','Reihenfolge','int',14,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10034,800, 'is_enabled','Aktiv','int',19,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10034,900, 'created_on','Erstellt am','datetime',9,'{"disabled": true}', @out_value);
@@ -2166,8 +2166,8 @@ INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,soluti
         <field name="name" table_alias="r" alias="name" header="Regel"/>
         <field name="name" table_alias="t" alias="trigger_name" header="Auslöser"/>
         <field name="trigger_value" table_alias="r" alias="trigger_value" header="Wert"/>
-        <field name="name" table_alias="a" alias="action_name" header="Aktion auf"/>
-        <field name="action_value" table_alias="r" alias="action_value" header="Aktion"/>
+        <field name="name" table_alias="a" alias="action_name" header="Ziel-Datenpunkt"/>
+        <field name="action_value" table_alias="r" alias="action_value" header="Schaltbefehl"/>
         <field name="sorting" table_alias="r" alias="sorting" header="Reihenfolge"/>
         <field name="is_enabled" table_alias="r" alias="is_enabled" header="Aktiv"/>
     </select>
@@ -2184,6 +2184,12 @@ INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,soluti
         <field name="name" table_alias="r" alias="name"/>
     </select>
 </restapi>');
+
+/* existing installations: new column headers of the rule list */
+UPDATE api_table_view SET fetch_xml=REPLACE(REPLACE(fetch_xml,
+    'header="Aktion auf"', 'header="Ziel-Datenpunkt"'),
+    'header="Aktion"', 'header="Schaltbefehl"')
+    WHERE id=10041;
 
 /* iot_datapoint_capability */
 INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,solution_id,fetch_xml) VALUES (
