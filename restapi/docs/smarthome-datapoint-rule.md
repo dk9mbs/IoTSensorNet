@@ -48,9 +48,10 @@ Das `install.sql` der Lösung legt sie für neue Instanzen nicht mehr an (die `I
 | Teil | Aufgabe | Logik |
 |---|---|---|
 | restapi (Heim-Instanz) | Datenpunkte, Soll/Ist, Regeln, UI | ja, die gesamte Logik |
-| Mosquitto (eigener Broker) | Nachrichten zwischen Shellys, ioBroker und restapi | nein |
+| Mosquitto (eigener Broker) | Nachrichten zwischen Shellys, ioBroker, X-Sense-Basis und restapi | nein |
 | Shellys (Gen2) | direkt am Broker, RPC über MQTT | nein |
 | ioBroker | Medienwandler für Govee und andere | nein |
+| X-Sense-Basis SBS50 | Rauchmelder, meldet im Home-Assistant-MQTT-Format, nur lesen | nein |
 
 ### 3.1 Broker-Profile (`api_mqtt_broker`)
 
@@ -58,7 +59,7 @@ Die Heim-Instanz bindet zwei Broker an, jeder als eigenes Profil. `msgservice` h
 
 | Profil | Broker | wofür |
 |---|---|---|
-| `smarthome` | interner Mosquitto | Shellys, ioBroker (`iob/…`), Senden über `iot_lib_datapoint.send` |
+| `smarthome` | interner Mosquitto | Shellys, ioBroker (`iob/…`), X-Sense (`homeassistant/…`), Senden über `iot_lib_datapoint.send` |
 | `relay` | öffentlicher Broker | Remote-Aktionen zwischen den Instanzen (`docs/mqtt-relay.md` der restapi) |
 | `default` | wie bisher | vom Smarthome nicht genutzt |
 
@@ -111,6 +112,23 @@ Das gilt für jede Instanz, auf der die Lösung installiert ist. Dort empfängt 
 
 `<state-pfad>` ist die ID des States mit `/` statt `.`, z. B. State `govee.0.H6159_A1B2.power` → Topic `iob/govee/0/H6159_A1B2/power`. In ioBroker werden nur die States zum Veröffentlichen freigegeben, die die restapi braucht.
 
+
+**X-Sense-Rauchmelder (neu, Home-Assistant-MQTT der Basis SBS50):**
+
+Die Basis meldet jeden Rauchmelder (Modell XS01-M, im Haus 12 Stück) mit fünf Sensoren, alle als `binary_sensor`, retained, QoS 1. Die Kennung eines Melders ist `<basis>_<nr>`, z. B. `SBS5015A9F441_00000008`. Es gibt keine Befehls-Topics, die Melder haben keinen Sollwert.
+
+| Topic | Inhalt |
+|---|---|
+| `homeassistant/binary_sensor/<melder>/<melder>_<sensor>/config` | Beschreibung des Sensors: `name`, `state_topic`, `device_class`, `payload_on`, `payload_off`, `device.name` |
+| `homeassistant/binary_sensor/<melder>/<melder>_<sensor>/state` | Zustand: `{"status": "Cleared"}` |
+
+| Sensor | Bedeutung | `payload_on` / `payload_off` |
+|---|---|---|
+| `smokealarm` | Rauch | `Detected` / `Cleared` |
+| `smokefault` | Störung | `Fault` / `Normal` |
+| `battery` | Batterie schwach | `Low` / `Normal` |
+| `lifeend` | Lebensende erreicht | `EOL` / `Normal` |
+| `online` | Funkverbindung zur Basis | `Online` / `Offline` |
 ## 4. Datenmodell
 
 ### 4.1 Neue Tabelle `iot_datapoint` (logische Datenpunkte)
@@ -125,6 +143,7 @@ Das gilt für jede Instanz, auf der die Lösung installiert ist. Dort empfängt 
 | `channel` | varchar(50) | nein | Herkunft Shelly: Kanal bzw. Eingang, z. B. `0` |
 | `sensor_id` | varchar(250) | nein | Herkunft Messwert: → `iot_sensor.id` |
 | `iob_state` | varchar(250) | nein | Herkunft ioBroker: State-ID, z. B. `govee.0.H6159_A1B2.power` |
+| `mqtt_topic` | varchar(250) | nein | Herkunft MQTT-Topic, z. B. das `state_topic` eines X-Sense-Sensors |
 | `target_value` | varchar(50) | nein | Sollwert, schreibt nur die restapi |
 | `target_on` | datetime | nein | Zeitpunkt des Sollwerts |
 | `actual_value` | varchar(50) | nein | Istwert, schreibt nur das Gerät (über Plugins, 6) |
@@ -134,7 +153,7 @@ Das gilt für jede Instanz, auf der die Lösung installiert ist. Dort empfängt 
 | `ack_on` | datetime | nein | seit wann `ack_state` gilt |
 | `is_enabled` | smallint | ja, Default -1 | `0`: Datenpunkt wird nicht aktualisiert und löst nichts aus |
 
-**Herkunft:** Genau eine Herkunft ist gefüllt: `device_id` + `channel`, `sensor_id` oder `iob_state`. Ein Gerätetausch ändert nur die Herkunft, Regeln und UI bleiben gleich. Eine Herkunft darf nur einem Datenpunkt zugeordnet sein (eindeutiger Schlüssel je Herkunft).
+**Herkunft:** Genau eine Herkunft ist gefüllt: `device_id` + `channel`, `sensor_id`, `iob_state` oder `mqtt_topic`. Ein Gerätetausch ändert nur die Herkunft, Regeln und UI bleiben gleich. Eine Herkunft darf nur einem Datenpunkt zugeordnet sein (eindeutiger Schlüssel je Herkunft).
 
 **Werte:** Text in einer festen Schreibweise je Fähigkeit:
 
@@ -144,6 +163,7 @@ Das gilt für jede Instanz, auf der die Lösung installiert ist. Dort empfängt 
 | `sensor` | Zahl mit Punkt als Dezimaltrennzeichen, z. B. `58.4` |
 | `contact` | `open`, `closed` |
 | `button` | kein Dauerwert, `actual_value` bleibt leer; Ereignis in `last_event` |
+| `binary_sensor` | `on`, `off`, nur Istwert (z. B. Rauch erkannt = `on`) |
 
 **Bewegungsmelder** (vorläufig, 19.12.2026): als `sensor` über `iot_sensor` mit den Werten `1`/`0`, Regeln lösen auf `trigger_value` `1` aus. Eine eigene Fähigkeit `motion` (`on`/`off`) kommt erst, wenn die Anzeige im Portal es braucht.
 
@@ -212,6 +232,7 @@ Startwerte (`INSERT IGNORE`):
 | `sensor` | Messwert | -1 |
 | `contact` | Kontakt | -1 |
 | `button` | Taster | -1 |
+| `binary_sensor` | Binärsensor | -1 |
 | `dimmer` | Dimmer | 0 |
 | `color` | Farbe | 0 |
 | `cover` | Rollladen | 0 |
@@ -327,11 +348,38 @@ Die Herkunft bestimmt, wer den Istwert schreibt. Alle nutzen dafür das neue Hil
 |---|---|---|
 | Shelly-Kanal und Shelly-Taster | neu: `iot_datapoint_shelly` (`iot_shelly_events` / `mqtt_message` / `after`), läuft neben `iot_plugin_shelly_notify_status`, das unverändert bleibt | `NotifyStatus` und `NotifyFullStatus`: für jedes `switch:<n>` mit `output` `set_actual(src, n, on/off)`. Fehlt `output` (Teilmeldung, z. B. nur Leistung), nichts tun. `NotifyEvent`: für jedes Ereignis mit `component` = `input:<n>` `set_event(src, n, event)` |
 | Messwert | `iot_setlast_value` (`iot_sensor_data` / `insert` / `before`, bleibt) | ruft nach dem Setzen von `iot_sensor.last_value` zusätzlich `set_actual(sensor_id, wert)` |
+| X-Sense | neu: `iot_datapoint_xsense` (`iot_xsense` / `mqtt_message` / `after`) | `…/state`: `status` aus dem JSON lesen, umrechnen und `set_actual(mqtt_topic, wert)`. `…/config`: Datenpunkt anlegen, falls er fehlt (6.1.1) |
 | ioBroker | neu: `iot_datapoint_iob` (`iot_iob` / `mqtt_message` / `after`) | leitet aus dem Topic die State-ID ab, liest die Payload als JSON (3.3), übergeht sie bei `ack` ≠ `true` oder ohne `val`, rechnet `val` um (`true`/`false` → `on`/`off`, Zahlen unverändert) und ruft `set_actual(iob_state, wert)` |
 
 `src` ist die Kennung des Shellys in der Meldung und entspricht `iot_device.id`.
 
-Neuer Eintrag in `api_mqtt_message_bus` (`install.sql`): Topic `iob/#`, Regex `^iob/.+$` ohne `/set` am Ende, Alias `iot_iob/`, `broker_id=smarthome`.
+Neue Einträge in `api_mqtt_message_bus` (`install.sql`, `broker_id=smarthome`):
+
+| Topic | Regex | Alias |
+|---|---|---|
+| `iob/#` | `^iob/.+$` ohne `/set` am Ende | `iot_iob/` |
+| `homeassistant/binary_sensor/#` | `^homeassistant/binary_sensor/SBS50[^/]*/[^/]+/(state\|config)$` | `iot_xsense/` |
+
+Die Regex für X-Sense lässt nur Topics der Basis durch. Ein anderes Gerät mit Home-Assistant-MQTT am selben Broker landet nicht im X-Sense-Plugin.
+
+#### 6.1.1 X-Sense: Werte und automatisches Anlegen
+
+**Umrechnung** (`iot_datapoint_xsense`, feste Liste): `Detected`, `Fault`, `Low`, `EOL`, `Online` → `on`; `Cleared`, `Normal`, `Offline` → `off`. Ein unbekannter Wert wird protokolliert und übergangen.
+
+**Automatisch anlegen:** Für jede `…/config`-Nachricht prüft das Plugin, ob es einen Datenpunkt mit `mqtt_topic` = `state_topic` gibt. Fehlt er, legt es ihn an:
+
+| Feld | Wert |
+|---|---|
+| `name` | `device.name` und `name` aus der Konfiguration, z. B. „Smoke Alarm(SBS5015A9F441_00000008) Smoke Status“ |
+| `capability` | `binary_sensor` |
+| `mqtt_topic` | `state_topic` |
+| `is_enabled` | -1 |
+
+- Neue Rauchmelder und neue Sensoren eines Melders erscheinen so von selbst, sobald die Basis sie meldet.
+- Ein vorhandener Datenpunkt wird nie geändert. Name und Raum pflegt man im UI, ein Umbenennen bleibt erhalten.
+- Die Konfiguration ist retained und kommt bei jedem Start von `msgservice` erneut. Weil nur fehlende Datenpunkte angelegt werden, entstehen keine doppelten.
+- Ein Datenpunkt, den man nicht braucht, wird auf `is_enabled=0` gesetzt, nicht gelöscht. Gelöscht würde er beim nächsten Start neu angelegt.
+- Der Istwert kommt mit der nächsten `…/state`-Nachricht. Auch sie ist retained und folgt direkt auf die Konfiguration.
 
 Damit der Verweis auf `api_mqtt_broker` gültig ist, legt das `install.sql` der Lösung die Zeile `smarthome` mit `INSERT IGNORE`, leerem Host und `is_enabled=0` an. Solange sie inaktiv ist, übergeht `msgservice` ihre Einträge im Message-Bus, auch die Shelly-Einträge (3.3). Zugangsdaten stehen nie im `install.sql`.
 
@@ -394,6 +442,7 @@ Nächste freie ID am 19.12.2026: 10000052.
 | 10000056 | `iot_datapoint_shelly` | `iot_shelly_events` | `mqtt_message` | `after` |
 | 10000057 | `iot_datapoint_iob` | `iot_iob` | `mqtt_message` | `after` |
 | 10000058 | `iot_datapoint_pending_timeout` | `$timer_every_minute` | `execute` | `after` |
+| 10000059 | `iot_datapoint_xsense` | `iot_xsense` | `mqtt_message` | `after` |
 
 ## 7. Metadaten in der restapi
 
@@ -407,8 +456,9 @@ Nächste freie ID am 19.12.2026: 10000052.
 ## 8. Voraussetzungen
 
 - **restapi-Core:** ab Commit 378da0a (`old_value` bei `update` eines Datensatzes auch ohne Audit-Log, `docs/plugins.md`, „Alte Werte bei `update`“).
-- **Mosquitto (intern):** Paket `mosquitto` auf einem Rechner im Heimnetz, nur im Heimnetz erreichbar, ohne anonymen Zugang. Je ein Benutzer für restapi, Shellys und ioBroker, damit sich jeder Zugang einzeln sperren lässt.
+- **Mosquitto (intern):** Paket `mosquitto` auf einem Rechner im Heimnetz, nur im Heimnetz erreichbar, ohne anonymen Zugang. Je ein Benutzer für restapi, Shellys, ioBroker und die X-Sense-Basis, damit sich jeder Zugang einzeln sperren lässt.
 - **Shellys:** auf den internen Mosquitto umstellen (MQTT-Server, Benutzer der Shellys), Eingänge der Taster auf „detached“ stellen, MQTT mit RPC-Status-Benachrichtigungen aktivieren (wie heute).
+- **X-Sense-Basis:** in der X-Sense-App die Home-Assistant-Funktion (MQTT) auf den internen Mosquitto stellen, Benutzer `xsense`.
 - **ioBroker:** Adapter `mqtt-client` auf den internen Mosquitto, Präfix `iob/`, die benötigten States mit „publish“ „als Objekt“ (3.3) und „subscribe“ auf `…/set` freigeben. Keine Skripte für Logik.
 
 ## 9. Abnahmekriterien
@@ -422,6 +472,7 @@ Nächste freie ID am 19.12.2026: 10000052.
 7. Ein Datenpunkt mit `is_enabled=0` wird nicht aktualisiert und löst nichts aus.
 8. Messwerte (`iot_sensor_data`, auch Shelly-BLE) laufen wie bisher.
 9. Nach dem Schalten über die UI steht `ack_state` auf `pending` und nach der Rückmeldung auf `ack`. Ist das Gerät vom Strom getrennt, steht er nach spätestens etwa eineinhalb Minuten auf `nack`.
+10. Nach dem Start von `msgservice` gibt es für jeden Sensor jedes X-Sense-Melders einen Datenpunkt mit Istwert. Ein Testalarm an einem Melder setzt dessen Datenpunkt `Smoke Status` auf `on` und löst eine Regel darauf aus. Ein umbenannter Datenpunkt behält seinen Namen nach einem Neustart.
 
 ## 10. Tests
 
@@ -432,6 +483,7 @@ Nächste freie ID am 19.12.2026: 10000052.
 - Sollwert ≠ Istwert sendet genau einen Befehl, Sollwert = Istwert sendet nichts
 - Regel-Engine: Auswahl über `trigger_datapoint_id`, `trigger_value`, `toggle` vom Istwert aus
 - Taster: gleiches Ereignis zweimal löst zweimal aus
+- `iot_datapoint_xsense`: `config` legt einen fehlenden Datenpunkt an und lässt einen vorhandenen unverändert, `state` rechnet `Detected`/`Cleared` usw. um, unbekannter Wert wird übergangen, Topic ohne Datenpunkt wird übergangen
 - `ack_state`: `pending` nach dem Senden, `ack` nach passendem Istwert, `nack` bei Fehler beim Senden, `iot_datapoint_pending_timeout` setzt alte `pending` auf `nack` und lässt junge stehen, späte Bestätigung setzt wieder `ack`
 - `iot_datapoint_iob`: Objekt mit `ack=true` setzt den Istwert, `ack=false` und Payload ohne JSON werden übergangen, `true`/`false` → `on`/`off`
 - `iot_datapoint_shelly`: `NotifyStatus` nur mit `switch:0`, Teilmeldung ohne `output` (nichts tun), `NotifyEvent`
@@ -473,3 +525,4 @@ Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
 - Raumübersicht und Schaltflächen im Portal
 - Fähigkeiten `dimmer`, `color`, `cover` umsetzen (4.1), ggf. `motion`
 - Notbetrieb des Wandschalters per Shelly-Script, wenn keine MQTT-Verbindung besteht
+- Allgemeines Plugin `iot_datapoint_homeassistant` für weitere Geräte mit Home-Assistant-MQTT (wertet `value_template`, `payload_on` und `payload_off` aus der Konfiguration aus), mit derselben Herkunft `mqtt_topic` und Fähigkeit `binary_sensor`
