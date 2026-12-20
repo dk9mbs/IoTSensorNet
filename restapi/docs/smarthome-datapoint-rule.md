@@ -388,6 +388,7 @@ Ein unbekannter Wert wird protokolliert und übergangen. Fehlt der Sensor in `io
 
 - Weil der Sensor existiert, bevor der erste Messwert kommt, leitet `iot_sensor_routing` ihn direkt weiter. Es legt die Routing-Zeile selbst an, freischalten von Hand ist nicht nötig.
 - Neue Rauchmelder und neue Sensoren eines Melders erscheinen so von selbst, sobald die Basis sie meldet.
+- Das automatische Anlegen gilt nur für X-Sense. Alle anderen Quellen (z. B. BLE-Sensoren über `iot_plugin_shelly_ble_sensor`) bleiben wie bisher: Ein unbekannter Sensor bekommt eine Routing-Zeile ohne interne ID und wird abgewiesen, bis man `iot_sensor` und `internal_sensor_id` von Hand einträgt.
 - Vorhandene Zeilen werden nie geändert. Name, Beschreibung und Raum pflegt man im UI, ein Umbenennen bleibt erhalten.
 - Die Konfiguration ist retained und kommt bei jedem Start von `msgservice` erneut. Weil nur Fehlendes angelegt wird, entstehen keine doppelten Zeilen.
 - Einen Datenpunkt, den man nicht braucht, setzt man auf `is_enabled=0`, man löscht ihn nicht. Gelöscht würde er beim nächsten Start neu angelegt.
