@@ -7,12 +7,14 @@
 #        there over iot_sensor_routing and iot_setlast_value into the datapoint.
 # config: creates a missing iot_sensor and iot_datapoint (capability sensor).
 # Existing rows are not changed, except the description of a sensor that a
-# state message created before its config (placeholder = id).
+# state message created before its config (placeholder = id). New sensors
+# keep at most one value per hour in iot_sensor_data (iot_sensor_throttle).
 #
 
 import iot_lib_datapoint as datapoints
 
 NAMESPACE="xsense"
+STORE_MAX_INTERVAL_SEC=3600
 VALUES={
     "Detected": 1, "Fault": 1, "Low": 1, "EOL": 1, "Online": 1,
     "Cleared": 0, "Normal": 0, "Offline": 0,
@@ -82,6 +84,7 @@ def _ensure_sensor(api, sensor_id, description):
                 <field name="alias" value="{api.db.escape(sensor_id)}"/>
                 <field name="description" value="{api.db.escape(description[:250])}"/>
                 <field name="unit" value="status"/>
+                <field name="store_max_interval_sec" value="{STORE_MAX_INTERVAL_SEC}"/>
             </fields>
         </restapi>
         """

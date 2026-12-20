@@ -383,7 +383,7 @@ Ein unbekannter Wert wird protokolliert und übergangen. Fehlt der Sensor in `io
 
 | Tabelle | Felder |
 |---|---|
-| `iot_sensor` | `id` und `alias` = `unique_id`, `description` = `device.name` und `name`, z. B. „Smoke Alarm(SBS5015A9F441_00000008) Smoke Status“, `unit` = `status` |
+| `iot_sensor` | `id` und `alias` = `unique_id`, `description` = `device.name` und `name`, z. B. „Smoke Alarm(SBS5015A9F441_00000008) Smoke Status“, `unit` = `status`, `store_max_interval_sec` = `3600` |
 | `iot_datapoint` | `name` wie `description`, `capability` = `sensor`, `sensor_id` = `unique_id`, `is_enabled` = -1 |
 
 - Weil der Sensor existiert, bevor der erste Messwert kommt, leitet `iot_sensor_routing` ihn direkt weiter. Es legt die Routing-Zeile selbst an, freischalten von Hand ist nicht nötig.
@@ -391,6 +391,7 @@ Ein unbekannter Wert wird protokolliert und übergangen. Fehlt der Sensor in `io
 - Das automatische Anlegen gilt nur für X-Sense. Alle anderen Quellen (z. B. BLE-Sensoren über `iot_plugin_shelly_ble_sensor`) bleiben wie bisher: Ein unbekannter Sensor bekommt eine Routing-Zeile ohne interne ID und wird abgewiesen, bis man `iot_sensor` und `internal_sensor_id` von Hand einträgt.
 - Vorhandene Zeilen werden nie geändert. Name, Beschreibung und Raum pflegt man im UI, ein Umbenennen bleibt erhalten. Einzige Ausnahme: Hat eine `…/state`-Meldung den Sensor vor der Konfiguration angelegt (Beschreibung = ID), ersetzt die Konfiguration diese Platzhalter-Beschreibung.
 - Der neue Datenpunkt übernimmt den letzten Wert des Sensors als Istwert, falls es schon einen gibt.
+- **Historie gedrosselt** (entschieden 20.12.2026): Neue Sensoren speichern höchstens einen Wert pro Stunde in `iot_sensor_data` (`store_max_interval_sec` = 3600, `iot_sensor_throttle`). `last_value`, der Istwert des Datenpunkts und die Regeln folgen trotzdem jeder Meldung sofort, weil `iot_setlast_value` vor der Drosselung läuft. Das gilt auch für den Sensor, den eine `…/state`-Meldung vor der Konfiguration anlegt.
 - Ist der Name schon an einen anderen Datenpunkt vergeben, bekommt der neue Datenpunkt die ID des Sensors in eckigen Klammern angehängt.
 - Die Konfiguration ist retained und kommt bei jedem Start von `msgservice` erneut. Weil nur Fehlendes angelegt wird, entstehen keine doppelten Zeilen.
 - Einen Datenpunkt, den man nicht braucht, setzt man auf `is_enabled=0`, man löscht ihn nicht. Gelöscht würde er beim nächsten Start neu angelegt.
