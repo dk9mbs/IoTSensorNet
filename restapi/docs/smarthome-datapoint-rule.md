@@ -210,7 +210,16 @@ Beispiele:
 | 2 | Bewegung macht Licht an | Bewegung Flur | `1` | Licht Flur | `on` |
 | 3 | Treppe folgt Flur | Licht Flur | `on` | Licht Treppe | `on` |
 
-Prüfung beim Speichern (`iot_rule_validate`): `action_datapoint` muss die Fähigkeit `switch` haben, `action_value` muss `on`, `off` oder `toggle` sein, `trigger_datapoint` und `action_datapoint` dürfen nicht gleich sein.
+Prüfung beim Speichern (`iot_rule_validate`): `action_datapoint` muss die Fähigkeit `switch` haben, `action_value` muss `on`, `off` oder `toggle` sein, `trigger_datapoint` und `action_datapoint` dürfen nicht gleich sein. `trigger_value` muss zur Fähigkeit des `trigger_datapoint` passen (Werte in 4.1):
+
+| Fähigkeit des Auslösers | erlaubtes `trigger_value` |
+|---|---|
+| `switch` | `on`, `off` |
+| `contact` | `open`, `closed` |
+| `button` | Ereignis des Shelly-Eingangs: `single_push`, `double_push`, `triple_push`, `long_push`, `btn_down`, `btn_up` |
+| `sensor` | Zahl in der festen Schreibweise, also `1` statt `1.0`. Die Engine vergleicht Text, `1.0` würde nie auslösen. Die Fehlermeldung nennt die richtige Schreibweise. |
+
+Andere Fähigkeiten (vorgesehen, nicht umgesetzt) prüft der Validator noch nicht. Bei einem Update werden fehlende Felder aus dem gespeicherten Datensatz ergänzt, ein neuer Auslöser wird also gegen den gespeicherten `trigger_value` geprüft.
 
 ### 4.3 Neue Tabelle `iot_datapoint_capability` (Fähigkeiten)
 
