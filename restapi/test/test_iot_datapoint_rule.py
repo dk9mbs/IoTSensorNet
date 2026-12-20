@@ -14,17 +14,19 @@ import iot_lib_datapoint
 import iot_datapoint_shelly
 import iot_datapoint_pending_timeout
 import iot_rule_execute
+import iot_plugin_xsense_sensor
 
 #
 # Tests for docs/smarthome-datapoint-rule.md, stage 1 (iot_datapoint, switching
-# a Shelly with target/actual value and ack_state) and stage 2 (iot_rule,
-# buttons). Needs a database with the
+# a Shelly with target/actual value and ack_state), stage 2 (iot_rule,
+# buttons) and stage 3 (X-Sense smoke detectors over iot_sensor). Needs a database with the
 # current install.sql and the metadata cache (tools/metadata.py). No broker:
 # api.mqtt.publish is replaced and records the messages.
 #
 
 PREFIX="test_iot_datapoint"
 DEVICE=f"shellyplus1pm-{PREFIX}"
+XSENSE=f"SBS50{PREFIX}"
 
 class TestIotDatapoint(unittest.TestCase):
     def setUp(self):
@@ -50,6 +52,9 @@ class TestIotDatapoint(unittest.TestCase):
         AppInfo.logoff(self.context)
 
     def _publish(self, mqtt, topic, payload, retain=False, broker="default", qos=None):
+        # only the smart home broker, not e.g. api_mqtt_endpoint of iot_sensor_data
+        if broker!="smarthome":
+            return
         if self.publish_error!=None:
             raise self.publish_error
         self.sent.append({"topic": topic, "payload": json.loads(payload), "broker": broker})
@@ -89,6 +94,10 @@ class TestIotDatapoint(unittest.TestCase):
     def _cleanup(self):
         self._delete("iot_rule", "name", f"{PREFIX}%", "like")
         self._delete("iot_datapoint", "name", f"{PREFIX}%", "like")
+        self._delete("iot_datapoint", "sensor_id", f"{XSENSE}%", "like")
+        self._delete("iot_sensor_data", "sensor_id", f"{XSENSE}%", "like")
+        self._delete("iot_sensor_routing", "external_sensor_id", f"{XSENSE}%", "like")
+        self._delete("iot_sensor", "id", f"{XSENSE}%", "like")
         self._delete("iot_device_channel", "device_id", DEVICE)
         self._delete("iot_device", "id", DEVICE)
 
@@ -455,6 +464,116 @@ class TestIotDatapoint(unittest.TestCase):
         self.assertIn("differ", self._assert_rejected(self._update, "iot_rule", rule, action_datapoint_id=self.light))
         # an update without rule fields is not checked
         self._update("iot_rule", rule, sorting=5)
+
+    # --- stage 3: X-Sense ---
+
+    def _xsense(self, detector, sensor, kind, payload):
+        unique_id=f"{XSENSE}_{detector}_{sensor}"
+        topic=f"homeassistant/binary_sensor/{XSENSE}_{detector}/{unique_id}/{kind}"
+        call_plugin(iot_plugin_xsense_sensor.execute, self.context, {}, {"data": payload, "topic": topic})
+        return unique_id
+
+    def _xsense_config(self, detector="00000008", sensor="smokealarm", name="Smoke Status"):
+        return self._xsense(detector, sensor, "config", {"name": name, "unique_id": f"{XSENSE}_{detector}_{sensor}",
+            "state_topic": "...", "device_class": "smoke", "payload_on": "Detected", "payload_off": "Cleared",
+            "device": {"name": f"{PREFIX} Melder({detector})", "model": "XS01-M"}})
+
+    def _xsense_state(self, status, detector="00000008", sensor="smokealarm"):
+        return self._xsense(detector, sensor, "state", {"status": status})
+
+    def _select(self, table, field, value):
+        rs=self._exec(f"""<restapi type="select"><table name="{table}"/>
+            <filter><condition field="{field}" value="{escape_xml_value(value)}"/></filter></restapi>""", fetch_mode=0)
+        return rs.get_result()
+
+    def _datapoint_of(self, sensor_id):
+        rows=self._select("iot_datapoint", "sensor_id", sensor_id)
+        return rows[0] if rows else None
+
+    def test_xsense_config_creates_sensor_and_datapoint(self):
+        sensor_id=self._xsense_config()
+
+        sensor=self._select("iot_sensor", "id", sensor_id)[0]
+        self.assertEqual(sensor['alias'], sensor_id)
+        self.assertEqual(sensor['description'], f"{PREFIX} Melder(00000008) Smoke Status")
+        self.assertEqual(sensor['unit'], "status")
+
+        dp=self._datapoint_of(sensor_id)
+        self.assertEqual(dp['name'], f"{PREFIX} Melder(00000008) Smoke Status")
+        self.assertEqual(dp['capability'], "sensor")
+        self.assertEqual(dp['is_enabled'], -1)
+
+    def test_xsense_config_again_keeps_existing_rows(self):
+        sensor_id=self._xsense_config()
+        dp=self._datapoint_of(sensor_id)
+        self._update("iot_datapoint", dp['id'], name=f"{PREFIX} Rauch Flur")
+
+        self._xsense_config()
+
+        self.assertEqual(len(self._select("iot_datapoint", "sensor_id", sensor_id)), 1)
+        self.assertEqual(self._datapoint_of(sensor_id)['name'], f"{PREFIX} Rauch Flur")
+
+    def test_xsense_state_writes_value_into_datapoint(self):
+        sensor_id=self._xsense_config()
+
+        self._xsense_state("Detected")
+        self.assertEqual(self._datapoint_of(sensor_id)['actual_value'], "1")
+        self.assertEqual(self._select("iot_sensor", "id", sensor_id)[0]['last_value'], "1.0000")
+        values=[row['sensor_value'] for row in self._select("iot_sensor_data", "sensor_id", sensor_id)]
+        self.assertIn("1.0000", values)
+
+        self._xsense_state("Cleared")
+        self.assertEqual(self._datapoint_of(sensor_id)['actual_value'], "0")
+
+    def test_xsense_values_of_all_sensors(self):
+        cases=[("smokefault", "Fault", "1"), ("battery", "Normal", "0"), ("lifeend", "EOL", "1"), ("online", "Offline", "0")]
+        for sensor, status, expected in cases:
+            sensor_id=self._xsense_config(sensor=sensor, name=sensor)
+            self._xsense_state(status, sensor=sensor)
+            self.assertEqual(self._datapoint_of(sensor_id)['actual_value'], expected, sensor)
+
+    def test_xsense_state_before_config(self):
+        sensor_id=self._xsense_state("Cleared")
+
+        sensor=self._select("iot_sensor", "id", sensor_id)[0]
+        self.assertEqual(sensor['description'], sensor_id)
+        self.assertEqual(sensor['last_value'], "0.0000")
+        routing=self._select("iot_sensor_routing", "external_sensor_id", sensor_id)[0]
+        self.assertEqual(routing['internal_sensor_id'], sensor_id)
+
+        self._xsense_config()
+
+        self.assertEqual(self._select("iot_sensor", "id", sensor_id)[0]['description'], f"{PREFIX} Melder(00000008) Smoke Status")
+        self.assertEqual(self._datapoint_of(sensor_id)['actual_value'], "0")
+
+        self._xsense_state("Detected")
+        self.assertEqual(self._datapoint_of(sensor_id)['actual_value'], "1")
+
+    def test_xsense_unknown_status_is_skipped(self):
+        sensor_id=self._xsense_config()
+
+        self._xsense_state("Smoldering")
+
+        self.assertEqual(self._select("iot_sensor_data", "sensor_id", sensor_id), [])
+        self.assertEqual(self._datapoint_of(sensor_id)['actual_value'], "")
+
+    def test_xsense_name_collision_gets_the_id(self):
+        self._insert("iot_datapoint", name=f"{PREFIX} Melder(00000008) Smoke Status", capability="contact", iob_state=f"{PREFIX}.x")
+
+        sensor_id=self._xsense_config()
+
+        self.assertIn(sensor_id, self._datapoint_of(sensor_id)['name'])
+
+    def test_xsense_smoke_triggers_rule(self):
+        sensor_id=self._xsense_config()
+        self._xsense_state("Cleared")
+        self._rule(self._datapoint_of(sensor_id)['id'], "1", self.light, "on")
+        self._shelly_status(switch_0={"id": 0, "output": False})
+
+        self._xsense_state("Detected")
+
+        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(self.sent[0]['payload']['params'], {"id": 0, "on": True})
 
     def _api(self):
         from core.context import ContextProxy

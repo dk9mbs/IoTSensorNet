@@ -1396,7 +1396,7 @@ INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type
 INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
     VALUES (10000051,'iot_sensor_throttle','iot_sensor_data','insert','after',200,0,10000);
 
-/* Smarthome (docs/smarthome-datapoint-rule.md, 6.5); 10000057, 10000059 follow with the later stages */
+/* Smarthome (docs/smarthome-datapoint-rule.md, 6.5); 10000057 follows with stage 4 */
 INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
     VALUES (10000052,'iot_datapoint_after_update','iot_datapoint','update','after',100,0,10000);
 
@@ -1411,6 +1411,9 @@ INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type
 
 INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
     VALUES (10000056,'iot_datapoint_shelly','iot_shelly_events','mqtt_message','after',110,0,10000);
+
+INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
+    VALUES (10000059,'iot_plugin_xsense_sensor','iot_xsense','mqtt_message','after',100,0,10000);
 
 INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
     VALUES (10000058,'iot_datapoint_pending_timeout','$timer_every_minute','execute','after',100,0,10000);

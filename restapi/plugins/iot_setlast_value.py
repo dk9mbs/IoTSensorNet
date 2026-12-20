@@ -1,7 +1,10 @@
 import datetime
 
+import iot_lib_datapoint as datapoints
+
 #
-# before iot_sensor_data/insert: sets last_value and last_value_on of the sensor.
+# before iot_sensor_data/insert: sets last_value and last_value_on of the sensor
+# and the actual value of its datapoint (iot_datapoint with origin sensor_id).
 #
 
 def _validate(params):
@@ -36,3 +39,5 @@ def execute(context, plugin_context, params, api):
     </restapi>
     """
     api.db.fetchxml(fetch, run_as_system=True)
+
+    datapoints.set_actual(api, {"sensor_id": sensor_id}, value)

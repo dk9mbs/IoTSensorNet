@@ -1,6 +1,6 @@
 # Spezifikation: Smarthome-Zentrale mit Datenpunkten und Regeln (`iot_datapoint`, `iot_rule`)
 
-Stand: 20.12.2026 · Status: Stufen 1 und 2 umgesetzt, Stufen 3 und 4 offen (11.1) · Lösung: IoTSensorNet (10000)
+Stand: 20.12.2026 · Status: Stufen 1 bis 3 umgesetzt, Stufe 4 offen (11.1) · Lösung: IoTSensorNet (10000)
 
 ## 1. Ziel
 
@@ -389,7 +389,9 @@ Ein unbekannter Wert wird protokolliert und übergangen. Fehlt der Sensor in `io
 - Weil der Sensor existiert, bevor der erste Messwert kommt, leitet `iot_sensor_routing` ihn direkt weiter. Es legt die Routing-Zeile selbst an, freischalten von Hand ist nicht nötig.
 - Neue Rauchmelder und neue Sensoren eines Melders erscheinen so von selbst, sobald die Basis sie meldet.
 - Das automatische Anlegen gilt nur für X-Sense. Alle anderen Quellen (z. B. BLE-Sensoren über `iot_plugin_shelly_ble_sensor`) bleiben wie bisher: Ein unbekannter Sensor bekommt eine Routing-Zeile ohne interne ID und wird abgewiesen, bis man `iot_sensor` und `internal_sensor_id` von Hand einträgt.
-- Vorhandene Zeilen werden nie geändert. Name, Beschreibung und Raum pflegt man im UI, ein Umbenennen bleibt erhalten.
+- Vorhandene Zeilen werden nie geändert. Name, Beschreibung und Raum pflegt man im UI, ein Umbenennen bleibt erhalten. Einzige Ausnahme: Hat eine `…/state`-Meldung den Sensor vor der Konfiguration angelegt (Beschreibung = ID), ersetzt die Konfiguration diese Platzhalter-Beschreibung.
+- Der neue Datenpunkt übernimmt den letzten Wert des Sensors als Istwert, falls es schon einen gibt.
+- Ist der Name schon an einen anderen Datenpunkt vergeben, bekommt der neue Datenpunkt die ID des Sensors in eckigen Klammern angehängt.
 - Die Konfiguration ist retained und kommt bei jedem Start von `msgservice` erneut. Weil nur Fehlendes angelegt wird, entstehen keine doppelten Zeilen.
 - Einen Datenpunkt, den man nicht braucht, setzt man auf `is_enabled=0`, man löscht ihn nicht. Gelöscht würde er beim nächsten Start neu angelegt.
 - Regeln lösen auf `trigger_value` `1` aus, z. B. „Rauch Flur = `1` → Licht Flur `on`“.
@@ -511,11 +513,11 @@ Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
 |---|---|---|
 | 1 | `iot_datapoint`, `iot_datapoint_capability` mit Metadaten, `iot_lib_datapoint` (`set_actual`, `send` für Shelly), `iot_datapoint_shelly` (nur `NotifyStatus`/`NotifyFullStatus`), `iot_datapoint_after_update` (Istwert und Sollwert), `iot_datapoint_pending_timeout`, Einstellung `iot.datapoint.pending_timeout_sec`, Message-Bus 100000004/100000005 auf `smarthome` | umgesetzt (20.12.2026) |
 | 2 | `iot_rule`, `iot_rule_validate`, `iot_rule_execute`, Taster (`NotifyEvent`, `set_event`, `last_event`), eindeutiger Schlüssel `device_id` + `channel` + `capability` | umgesetzt (20.12.2026) |
-| 3 | X-Sense: `iot_plugin_xsense_sensor`, Herkunft `sensor_id` in `iot_setlast_value` | offen |
+| 3 | X-Sense: `iot_plugin_xsense_sensor`, Herkunft `sensor_id` in `iot_setlast_value` | umgesetzt (20.12.2026) |
 | 4 | ioBroker: `iob/#`, `iot_datapoint_iob`, `send` nach `iob/…/set` | offen |
 
 - **Regeln:** `iot_datapoint_after_update` ruft `iot_rule_execute` mit `required=False` auf. Ist der Handler auf einer Instanz abgeschaltet, laufen keine Regeln, Schalten und `ack_state` funktionieren weiter.
-- **IDs für spätere Stufen:** Handler 10000057 (`iot_datapoint_iob`), 10000059 (`iot_plugin_xsense_sensor`).
+- **IDs für spätere Stufen:** Handler 10000057 (`iot_datapoint_iob`).
 - **Sollwert ohne Gerät:** `send` kennt in Stufe 1 nur Shelly-Kanäle. Ein Sollwert an einem Datenpunkt mit anderer Herkunft oder Fähigkeit ergibt `nack`.
 
 ### 11.2 Ablauf
