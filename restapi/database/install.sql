@@ -1327,6 +1327,14 @@ INSERT IGNORE INTO api_mqtt_message_bus (id, topic, regex, alias, solution_id) V
 INSERT IGNORE INTO api_mqtt_message_bus (id, topic, regex, alias, solution_id) VALUES (100000004, '+/events/rpc', '^shelly.*/events/rpc$', 'iot_shelly_events/',10000);
 INSERT IGNORE INTO api_mqtt_message_bus (id, topic, regex, alias, solution_id) VALUES (100000005, 'shelly/ble/gateway/+', '^shelly/ble/gateway/.{17}$', 'iot_shelly_ble_events/',10000);
 
+-- Smarthome (docs/smarthome-datapoint-rule.md): Broker-Profil smarthome (interner Mosquitto).
+-- Leer und inaktiv angelegt, Host und Zugangsdaten werden auf der Instanz im UI eingetragen.
+INSERT IGNORE INTO api_mqtt_broker (id, name, host, is_enabled, solution_id) VALUES ('smarthome', 'Smarthome (interner Mosquitto)', '', 0, 10000);
+
+-- Smarthome: X-Sense-Rauchmelder (Basis SBS50, Home-Assistant-MQTT), nur Topics der Basis
+INSERT IGNORE INTO api_mqtt_message_bus (id, topic, regex, alias, broker_id, solution_id)
+    VALUES (100000006, 'homeassistant/binary_sensor/#', '^homeassistant/binary_sensor/SBS50[^/]*/[^/]+/(state|config)$', 'iot_xsense/', 'smarthome', 10000);
+
 
 /* Listviews */
 INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,solution_id,fetch_xml) VALUES (

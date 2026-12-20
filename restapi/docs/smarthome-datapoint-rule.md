@@ -355,10 +355,10 @@ Die Herkunft bestimmt, wer den Istwert schreibt. Alle nutzen dafür das neue Hil
 
 Neue Einträge in `api_mqtt_message_bus` (`install.sql`, `broker_id=smarthome`):
 
-| Topic | Regex | Alias |
-|---|---|---|
-| `iob/#` | `^iob/.+$` ohne `/set` am Ende | `iot_iob/` |
-| `homeassistant/binary_sensor/#` | `^homeassistant/binary_sensor/SBS50[^/]*/[^/]+/(state\|config)$` | `iot_xsense/` |
+| id | Topic | Regex | Alias |
+|---|---|---|---|
+| offen | `iob/#` | `^iob/.+$` ohne `/set` am Ende | `iot_iob/` |
+| 100000006 | `homeassistant/binary_sensor/#` | `^homeassistant/binary_sensor/SBS50[^/]*/[^/]+/(state\|config)$` | `iot_xsense/` |
 
 Die Regex für X-Sense lässt nur Topics der Basis durch. Ein anderes Gerät mit Home-Assistant-MQTT am selben Broker landet nicht im X-Sense-Plugin.
 
