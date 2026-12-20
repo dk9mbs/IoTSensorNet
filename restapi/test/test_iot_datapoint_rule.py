@@ -498,6 +498,8 @@ class TestIotDatapoint(unittest.TestCase):
         self.assertEqual(sensor['description'], f"{PREFIX} Melder(00000008) Smoke Status")
         self.assertEqual(sensor['unit'], "status")
         self.assertEqual(sensor['store_max_interval_sec'], 3600)
+        self.assertEqual(sensor['watchdog_warning_sec'], 7200)
+        self.assertEqual(sensor['notify'], -1)
 
         dp=self._datapoint_of(sensor_id)
         self.assertEqual(dp['name'], f"{PREFIX} Melder(00000008) Smoke Status")
@@ -539,6 +541,7 @@ class TestIotDatapoint(unittest.TestCase):
         sensor=self._select("iot_sensor", "id", sensor_id)[0]
         self.assertEqual(sensor['description'], sensor_id)
         self.assertEqual(sensor['store_max_interval_sec'], 3600)
+        self.assertEqual(sensor['watchdog_warning_sec'], 7200)
         self.assertEqual(sensor['last_value'], "0.0000")
         routing=self._select("iot_sensor_routing", "external_sensor_id", sensor_id)[0]
         self.assertEqual(routing['internal_sensor_id'], sensor_id)

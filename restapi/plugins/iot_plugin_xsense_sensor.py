@@ -8,13 +8,16 @@
 # config: creates a missing iot_sensor and iot_datapoint (capability sensor).
 # Existing rows are not changed, except the description of a sensor that a
 # state message created before its config (placeholder = id). New sensors
-# keep at most one value per hour in iot_sensor_data (iot_sensor_throttle).
+# keep at most one value per hour in iot_sensor_data (iot_sensor_throttle)
+# and are watched: warning after 2 hours without a message (watchdog agent
+# of IoT-Dashboard, watchdog_warning_sec and notify).
 #
 
 import iot_lib_datapoint as datapoints
 
 NAMESPACE="xsense"
 STORE_MAX_INTERVAL_SEC=3600
+WATCHDOG_WARNING_SEC=7200
 VALUES={
     "Detected": 1, "Fault": 1, "Low": 1, "EOL": 1, "Online": 1,
     "Cleared": 0, "Normal": 0, "Offline": 0,
@@ -85,6 +88,8 @@ def _ensure_sensor(api, sensor_id, description):
                 <field name="description" value="{api.db.escape(description[:250])}"/>
                 <field name="unit" value="status"/>
                 <field name="store_max_interval_sec" value="{STORE_MAX_INTERVAL_SEC}"/>
+                <field name="watchdog_warning_sec" value="{WATCHDOG_WARNING_SEC}"/>
+                <field name="notify" value="-1"/>
             </fields>
         </restapi>
         """
