@@ -358,7 +358,7 @@ class TestIotDatapoint(unittest.TestCase):
         self.assertEqual(self._execute_rules(datapoint_id=self.light, new="on"), [])
 
     def test_rule_engine_numbers_match_without_decimals(self):
-        sensor=self._insert("iot_datapoint", name=f"{PREFIX} Rauch", capability="contact", iob_state=f"{PREFIX}.smoke")
+        sensor=self._insert("iot_datapoint", name=f"{PREFIX} Rauch", capability="sensor", iob_state=f"{PREFIX}.smoke")
         rule=self._rule(sensor, "1", self.light, "on")
 
         self.assertEqual(self._execute_rules(datapoint_id=sensor, old="0", new="1.0000"), [rule])
