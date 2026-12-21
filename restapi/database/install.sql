@@ -405,6 +405,7 @@ CREATE TABLE IF NOT EXISTS iot_datapoint(
     capability varchar(20) NOT NULL COMMENT 'References iot_datapoint_capability',
     device_id varchar(250) NULL COMMENT 'Origin Shelly: references iot_device',
     channel varchar(50) NULL COMMENT 'Origin Shelly: channel or input, e.g. 0',
+    device_channel_id int NULL COMMENT 'Origin Shelly: references iot_device_channel, sets device_id and channel',
     sensor_id varchar(250) NULL COMMENT 'Origin measured value: references iot_sensor',
     iob_state varchar(250) NULL COMMENT 'Origin ioBroker: state id',
     target_value varchar(50) NULL COMMENT 'Target value, written only by the restapi',
@@ -425,6 +426,7 @@ CREATE TABLE IF NOT EXISTS iot_datapoint(
     CONSTRAINT fk_iot_datapoint_room_id FOREIGN KEY(room_id) REFERENCES iot_room(id),
     CONSTRAINT fk_iot_datapoint_capability FOREIGN KEY(capability) REFERENCES iot_datapoint_capability(id),
     CONSTRAINT fk_iot_datapoint_device_id FOREIGN KEY(device_id) REFERENCES iot_device(id),
+    CONSTRAINT fk_iot_datapoint_device_channel_id FOREIGN KEY(device_channel_id) REFERENCES iot_device_channel(id),
     CONSTRAINT fk_iot_datapoint_sensor_id FOREIGN KEY(sensor_id) REFERENCES iot_sensor(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 
@@ -437,6 +439,10 @@ ALTER TABLE iot_datapoint ADD UNIQUE KEY IF NOT EXISTS unique_key_iot_datapoint_
 /* Stage 2: a Shelly channel may carry a switch and a button (input of the same number) */
 ALTER TABLE iot_datapoint ADD UNIQUE KEY IF NOT EXISTS unique_key_iot_datapoint_origin (device_id, channel, capability);
 ALTER TABLE iot_datapoint DROP INDEX IF EXISTS unique_key_iot_datapoint_device;
+
+/* Shelly origin chosen from iot_device_channel (plugin iot_datapoint_channel) */
+ALTER TABLE iot_datapoint ADD COLUMN IF NOT EXISTS device_channel_id int NULL COMMENT 'Origin Shelly: references iot_device_channel, sets device_id and channel' AFTER channel;
+ALTER TABLE iot_datapoint ADD CONSTRAINT fk_iot_datapoint_device_channel_id FOREIGN KEY IF NOT EXISTS (device_channel_id) REFERENCES iot_device_channel (id);
 
 /* Smarthome: Regeln (docs/smarthome-datapoint-rule.md, 4.2) */
 CREATE TABLE IF NOT EXISTS iot_rule(
@@ -825,7 +831,7 @@ INSERT IGNORE INTO api_table(id,alias,table_name,id_field_name,id_field_type,des
 INSERT IGNORE INTO api_table(id,alias,table_name,id_field_name,id_field_type,desc_field_name,description,solution_id)
     VALUES
     (10033,'iot_datapoint','iot_datapoint','id','int','name',
-    'Logical datapoint of the smart home (e.g. a light, a button, a sensor) with target value (target_value, written by the restapi, sends the command to the device) and actual value (actual_value, written only by the device). ack_state shows whether the device confirmed the target value: ack, pending or nack. Exactly one origin is set: device_id+channel (Shelly), sensor_id (iot_sensor) or iob_state (ioBroker).',
+    'Logical datapoint of the smart home (e.g. a light, a button, a sensor) with target value (target_value, written by the restapi, sends the command to the device) and actual value (actual_value, written only by the device). ack_state shows whether the device confirmed the target value: ack, pending or nack. Exactly one origin is set: device_id+channel (Shelly, filled from device_channel_id if that is set), sensor_id (iot_sensor) or iob_state (ioBroker).',
     10000);
 
 INSERT IGNORE INTO api_table(id,alias,table_name,id_field_name,id_field_type,desc_field_name,description,solution_id)
@@ -839,6 +845,9 @@ INSERT IGNORE INTO api_table(id,alias,table_name,id_field_name,id_field_type,des
     (10035,'iot_datapoint_capability','iot_datapoint_capability','id','string','name',
     'Capabilities of smart home datapoints (switch, sensor, contact, button, ...). is_enabled=0: planned, without effect.',
     10000);
+
+/* existing installations: description with device_channel_id */
+UPDATE api_table SET description='Logical datapoint of the smart home (e.g. a light, a button, a sensor) with target value (target_value, written by the restapi, sends the command to the device) and actual value (actual_value, written only by the device). ack_state shows whether the device confirmed the target value: ack, pending or nack. Exactly one origin is set: device_id+channel (Shelly, filled from device_channel_id if that is set), sensor_id (iot_sensor) or iob_state (ioBroker).' WHERE id=10033;
 
 
 INSERT IGNORE INTO api_table_field (table_id,label,name,type_id,control_config) VALUES(10017, 'ID','id','int','{"disabled": true}');
@@ -993,8 +1002,11 @@ call api_proc_create_table_field_instance(10033,100, 'id','ID','int',14,'{"disab
 call api_proc_create_table_field_instance(10033,200, 'name','Bezeichnung','string',1,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10033,300, 'room_id','Raum','int',2,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10033,400, 'capability','Fähigkeit','string',2,'{"disabled": false}', @out_value);
-call api_proc_create_table_field_instance(10033,500, 'device_id','Gerät (Shelly)','string',2,'{"disabled": false}', @out_value);
-call api_proc_create_table_field_instance(10033,600, 'channel','Kanal','string',1,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10033,450, 'device_channel_id','Gerätekanal (Shelly)','int',2,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10033,500, 'device_id','Gerät (Shelly)','string',2,'{"disabled": true}', @out_value);
+call api_proc_create_table_field_instance(10033,600, 'channel','Kanal','string',1,'{"disabled": true}', @out_value);
+/* existing installations: device and channel come from the device channel */
+UPDATE api_table_field SET control_config='{"disabled": true}' WHERE table_id=10033 AND name IN ('device_id','channel');
 call api_proc_create_table_field_instance(10033,700, 'sensor_id','Sensor','string',2,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10033,800, 'iob_state','ioBroker-State','string',1,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10033,900, 'target_value','Sollwert','string',1,'{"disabled": false}', @out_value);
@@ -1417,6 +1429,15 @@ INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type
 
 INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
     VALUES (10000058,'iot_datapoint_pending_timeout','$timer_every_minute','execute','after',100,0,10000);
+
+INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
+    VALUES (10000060,'iot_datapoint_channel','iot_datapoint','insert','before',100,0,10000);
+
+INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
+    VALUES (10000061,'iot_datapoint_channel','iot_datapoint','update','before',100,0,10000);
+
+INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
+    VALUES (10000062,'iot_device_channel_after_update','iot_device_channel','update','after',100,0,10000);
 
 INSERT IGNORE INTO api_setting (setting,value,description,solution_id)
     VALUES ('iot.datapoint.pending_timeout_sec','30','Smarthome: seconds until a sent target value without confirmation becomes nack',10000);
@@ -2141,6 +2162,26 @@ INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,soluti
     <select>
         <field name="id" table_alias="d" alias="id"/>
         <field name="name" table_alias="d" alias="name"/>
+    </select>
+</restapi>');
+
+/* iot_device_channel: dropdown of iot_datapoint.device_channel_id, grouped by device */
+INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,solution_id,fetch_xml) VALUES (
+10045,'SELECTVIEW','default',10022,'id',10000,'<restapi type="select">
+    <table name="iot_device_channel" alias="c"/>
+    <joins>
+        <join type="inner" table="iot_device" alias="d" condition="c.device_id=d.id"/>
+    </joins>
+    <orderby>
+        <field name="name" alias="d" sort="ASC"/>
+        <field name="device_id" alias="c" sort="ASC"/>
+        <field name="channel" alias="c" sort="ASC"/>
+    </orderby>
+    <select>
+        <field name="id" table_alias="c" alias="id"/>
+        <field name="name" table_alias="d" alias="group_name"/>
+        <field name="channel" table_alias="c" alias="channel" func="concat" string_before="Kanal "/>
+        <field name="name" table_alias="c" alias="name"/>
     </select>
 </restapi>');
 

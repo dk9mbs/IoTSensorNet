@@ -82,6 +82,47 @@ def _condition(api, name, value, operator="="):
     return f'<condition field="{name}" alias="d" value="{api.db.escape(value)}" operator="{operator}"/>'
 
 #
+# Row of iot_device_channel (id, device_id, channel), or None.
+#
+def read_device_channel(api, channel_id):
+    fetch=f"""
+    <restapi type="select">
+        <table name="iot_device_channel" alias="c"/>
+        <select>
+            <field name="id" table_alias="c"/>
+            <field name="device_id" table_alias="c"/>
+            <field name="channel" table_alias="c"/>
+        </select>
+        <filter>
+            <condition field="id" alias="c" value="{api.db.escape(channel_id)}"/>
+        </filter>
+    </restapi>
+    """
+    rs=api.db.fetchxml(fetch, run_as_system=True, fetch_mode=1)
+    if rs.get_eof():
+        return None
+    return rs.get_result()
+
+#
+# Copies device_id and channel of a device channel to all datapoints
+# linked to it (device_channel_id).
+#
+def set_origin_of_channel(api, channel):
+    fetch=f"""
+    <restapi type="update">
+        <table name="iot_datapoint"/>
+        <fields>
+            <field name="device_id" value="{api.db.escape(channel['device_id'])}"/>
+            <field name="channel" value="{api.db.escape(channel['channel'])}"/>
+        </fields>
+        <filter>
+            <condition field="device_channel_id" value="{api.db.escape(channel['id'])}"/>
+        </filter>
+    </restapi>
+    """
+    api.db.fetchxml(fetch, run_as_system=True)
+
+#
 # Datapoint by id, or None.
 #
 def read(api, datapoint_id):
