@@ -363,6 +363,20 @@ class TestIotDatapoint(unittest.TestCase):
 
         self.assertEqual(self._execute_rules(datapoint_id=sensor, old="0", new="1.0000"), [rule])
 
+    # --- ack_state with an old state of the datapoint ---
+
+    def test_ack_state_is_written_with_an_old_state(self):
+        # the msgservice still sees ack while the UI request has written pending
+        self._update("iot_datapoint", self.light, target_value="on", actual_value="on")
+        # an update of only ack_state triggers no plugin
+        self._update("iot_datapoint", self.light, ack_state="pending")
+        self.assertEqual(self._get(self.light)['ack_state'], "pending")
+        old=dict(self._get(self.light), ack_state="ack")
+
+        iot_lib_datapoint.set_ack_state(self._api(), old, "ack")
+
+        self.assertEqual(self._get(self.light)['ack_state'], "ack")
+
     # --- condition of a rule ---
 
     def _brightness(self, value):

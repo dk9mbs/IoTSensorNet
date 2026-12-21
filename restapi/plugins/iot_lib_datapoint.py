@@ -203,14 +203,15 @@ def set_target(api, datapoint_id, value):
 
 #
 # Writes ack_state and ack_on (and further fields without effect on the
-# plugins), only if ack_state changes.
+# plugins), always: datapoint may be an old state. The msgservice reads the
+# datapoint before its update waits for the lock of the UI request that
+# sends the command, and then still sees the ack_state from before the
+# pending (REPEATABLE READ). Skipping "unchanged" values left the
+# datapoint pending when the Shelly answered within the same second.
 #
 def set_ack_state(api, datapoint, ack_state, **values):
-    if datapoint.get('ack_state')==ack_state and values=={}:
-        return
-    if datapoint.get('ack_state')!=ack_state:
-        values['ack_state']=ack_state
-        values['ack_on']=datetime.datetime.now()
+    values['ack_state']=ack_state
+    values['ack_on']=datetime.datetime.now()
     _update(api, datapoint['id'], values)
 
 #

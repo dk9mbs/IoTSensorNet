@@ -278,7 +278,9 @@ Startwerte (`INSERT IGNORE`):
 - **Wartezeit:** Einstellung `iot.datapoint.pending_timeout_sec` (`api_setting`, Vorgabe 30). Die Prüfung läuft einmal pro Minute, ein `nack` erscheint deshalb bis zu etwa eineinhalb Minuten nach dem Senden.
 - **Späte Bestätigung:** Kommt der Istwert nach einem `nack` doch noch, wird `ack_state` wieder `ack`.
 - **Nur Anzeige:** Bei `nack` wird nicht neu gesendet, kein Alarm ausgelöst und keine Regel gestartet (13).
-- **`ack_on`** wird bei jedem Wechsel von `ack_state` auf die aktuelle Zeit gesetzt.
+- **`ack_on`** wird bei jedem Schreiben von `ack_state` auf die aktuelle Zeit gesetzt.
+- **Schnelle Antwort:** `ack_state` wird immer geschrieben, auch wenn der gelesene Datensatz schon den Wert hat. Antwortet der Shelly in derselben Sekunde, wartet der `msgservice` auf die Sperre des UI-Requests und sieht danach noch den Stand vor `pending`. Ein übersprungenes Schreiben ließ den Datenpunkt sonst auf `pending` und dann `nack` stehen.
+
 ## 5. Mechanik: Soll und Ist
 
 ### 5.1 Grundsatz
