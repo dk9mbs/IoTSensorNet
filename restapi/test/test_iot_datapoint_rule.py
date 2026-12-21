@@ -363,6 +363,71 @@ class TestIotDatapoint(unittest.TestCase):
 
         self.assertEqual(self._execute_rules(datapoint_id=sensor, old="0", new="1.0000"), [rule])
 
+    # --- condition of a rule ---
+
+    def _brightness(self, value):
+        sensor=self._insert("iot_datapoint", name=f"{PREFIX} Helligkeit", capability="sensor", iob_state=f"{PREFIX}.lux")
+        self._update("iot_datapoint", sensor, actual_value=value)
+        return sensor
+
+    def test_rule_condition_equal(self):
+        button=self._button()
+        stairs=self._second_light()
+        rule=self._rule(button, "single_push", self.light, "on", condition_datapoint_id=stairs, condition_value="on")
+
+        self._update("iot_datapoint", stairs, actual_value="off")
+        self.assertEqual(self._execute_rules(datapoint_id=button, event="single_push"), [])
+        self.assertEqual(self._get(self.light)['target_value'], "")
+
+        self._update("iot_datapoint", stairs, actual_value="on")
+        self.assertEqual(self._execute_rules(datapoint_id=button, event="single_push"), [rule])
+        self.assertEqual(self._get(self.light)['target_value'], "on")
+
+    def test_rule_condition_not_equal(self):
+        button=self._button()
+        stairs=self._second_light()
+        rule=self._rule(button, "single_push", self.light, "on", condition_datapoint_id=stairs, condition_operator="!=", condition_value="on")
+
+        self._update("iot_datapoint", stairs, actual_value="on")
+        self.assertEqual(self._execute_rules(datapoint_id=button, event="single_push"), [])
+        self._update("iot_datapoint", stairs, actual_value="off")
+        self.assertEqual(self._execute_rules(datapoint_id=button, event="single_push"), [rule])
+
+    def test_rule_condition_less_and_greater_compare_numbers(self):
+        button=self._button()
+        sensor=self._brightness("9.5")
+        dark=self._rule(button, "single_push", self.light, "on", condition_datapoint_id=sensor, condition_operator="<", condition_value="50")
+        self._rule(button, "single_push", self.light, "off", sorting=200, condition_datapoint_id=sensor, condition_operator=">", condition_value="100")
+
+        # 9.5 < 50 as number, as text it would be greater
+        self.assertEqual(self._execute_rules(datapoint_id=button, event="single_push"), [dark])
+
+    def test_rule_condition_without_actual_value_or_disabled(self):
+        button=self._button()
+        sensor=self._brightness("")
+        self._rule(button, "single_push", self.light, "on", condition_datapoint_id=sensor, condition_operator="<", condition_value="50")
+        self.assertEqual(self._execute_rules(datapoint_id=button, event="single_push"), [])
+
+        self._update("iot_datapoint", sensor, actual_value="10", is_enabled=0)
+        self.assertEqual(self._execute_rules(datapoint_id=button, event="single_push"), [])
+
+    def test_validate_condition(self):
+        button=self._button()
+        stairs=self._second_light()
+        sensor=self._brightness("10")
+        self.assertIn("Missing condition_value", self._assert_rejected(self._rule, button, "single_push", self.light, "on", condition_datapoint_id=stairs))
+        self.assertIn("need a condition_datapoint_id", self._assert_rejected(self._rule, button, "single_push", self.light, "on", condition_value="on"))
+        self.assertIn("condition_operator must", self._assert_rejected(self._rule, button, "single_push", self.light, "on", condition_datapoint_id=stairs, condition_operator="~", condition_value="on"))
+        self.assertIn("condition_value for switch", self._assert_rejected(self._rule, button, "single_push", self.light, "on", condition_datapoint_id=stairs, condition_value="1"))
+        self.assertIn("capability sensor", self._assert_rejected(self._rule, button, "single_push", self.light, "on", condition_datapoint_id=stairs, condition_operator="<", condition_value="1"))
+        self.assertIn("number", self._assert_rejected(self._rule, button, "single_push", self.light, "on", condition_datapoint_id=sensor, condition_operator=">", condition_value="hell"))
+        self.assertIn("button", self._assert_rejected(self._rule, stairs, "on", self.light, "on", condition_datapoint_id=button, condition_value="single_push"))
+
+        rule=self._rule(button, "single_push", self.light, "on", condition_datapoint_id=sensor, condition_operator="<", condition_value="50.5")
+        # an update is checked with the stored condition, removing it is allowed
+        self.assertIn("capability sensor", self._assert_rejected(self._update, "iot_rule", rule, condition_datapoint_id=stairs))
+        self._update("iot_rule", rule, condition_datapoint_id=None, condition_operator=None, condition_value=None)
+
     # --- stage 2: flows ---
 
     def test_switch_and_button_on_the_same_channel(self):

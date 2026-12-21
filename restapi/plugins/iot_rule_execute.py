@@ -7,6 +7,10 @@ import iot_lib_datapoint as datapoints
 #   {"datapoint_id": 1, "event": "single_push"}      event of a button
 # Sets the target value of the action datapoint of every matching enabled
 # rule, in the order of sorting. Sending is done by iot_datapoint_after_update.
+# A rule with condition_datapoint_id runs only if the actual value of that
+# datapoint meets condition_operator (=, !=, < or >, empty means =) and
+# condition_value. A disabled or missing condition datapoint, or one without
+# actual value, does not meet it.
 # output: {"rules": [<id of the executed rules>]}
 #
 
@@ -47,6 +51,9 @@ def _rules(api, datapoint_id):
             <field name="trigger_value" table_alias="r"/>
             <field name="action_datapoint_id" table_alias="r"/>
             <field name="action_value" table_alias="r"/>
+            <field name="condition_datapoint_id" table_alias="r"/>
+            <field name="condition_operator" table_alias="r"/>
+            <field name="condition_value" table_alias="r"/>
         </select>
         <filter type="and">
             <condition field="trigger_datapoint_id" alias="r" value="{api.db.escape(datapoint_id)}" operator="="/>
@@ -66,6 +73,10 @@ def _run(api, rule):
         api.log.info(f"Rule {rule['id']}: action datapoint {rule['action_datapoint_id']} missing or disabled")
         return False
 
+    if not _condition_met(api, rule):
+        api.log.info(f"Rule {rule['id']}: condition on datapoint {rule['condition_datapoint_id']} not met")
+        return False
+
     value=rule['action_value']
     if value not in ACTION_VALUES:
         api.log.warning(f"Rule {rule['id']}: invalid action_value {value}")
@@ -78,3 +89,35 @@ def _run(api, rule):
     api.log.info(f"Rule {rule['id']} ({rule['name']}): datapoint {target['id']} -> {value}")
     datapoints.set_target(api, target['id'], value)
     return True
+
+def _condition_met(api, rule):
+    datapoint_id=rule.get('condition_datapoint_id')
+    if datapoint_id==None or str(datapoint_id)=="":
+        return True
+
+    condition=datapoints.read(api, datapoint_id)
+    if condition==None or not datapoints.is_active(condition):
+        return False
+
+    actual=datapoints.normalize_value(condition['actual_value'])
+    if actual==None or actual=="":
+        return False
+    expected=datapoints.normalize_value(rule['condition_value'])
+    operator=rule.get('condition_operator') or '='
+
+    if operator=='=':
+        return actual==expected
+    if operator=='!=':
+        return actual!=expected
+
+    try:
+        actual=float(actual)
+        expected=float(expected)
+    except (TypeError, ValueError):
+        return False
+    if operator=='<':
+        return actual<expected
+    if operator=='>':
+        return actual>expected
+    api.log.warning(f"Rule {rule['id']}: invalid condition_operator {operator}")
+    return False

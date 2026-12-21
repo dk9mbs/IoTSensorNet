@@ -453,13 +453,23 @@ CREATE TABLE IF NOT EXISTS iot_rule(
     trigger_value varchar(50) NOT NULL COMMENT 'New actual value, or event of a button',
     action_datapoint_id int NOT NULL COMMENT 'Target value of this datapoint is set',
     action_value varchar(50) NOT NULL COMMENT 'on, off or toggle',
+    condition_datapoint_id int NULL COMMENT 'Optional: the rule runs only if the actual value of this datapoint meets the condition',
+    condition_operator varchar(2) NULL COMMENT 'Optional: =, !=, < or >, empty means =',
+    condition_value varchar(50) NULL COMMENT 'Value the actual value of condition_datapoint_id is compared with',
     sorting int NOT NULL DEFAULT '100',
     created_on timestamp default CURRENT_TIMESTAMP NOT NULL,
     PRIMARY KEY(id),
     KEY key_iot_rule_trigger (trigger_datapoint_id, is_enabled, sorting),
     CONSTRAINT fk_iot_rule_trigger_datapoint_id FOREIGN KEY(trigger_datapoint_id) REFERENCES iot_datapoint(id),
-    CONSTRAINT fk_iot_rule_action_datapoint_id FOREIGN KEY(action_datapoint_id) REFERENCES iot_datapoint(id)
+    CONSTRAINT fk_iot_rule_action_datapoint_id FOREIGN KEY(action_datapoint_id) REFERENCES iot_datapoint(id),
+    CONSTRAINT fk_iot_rule_condition_datapoint_id FOREIGN KEY(condition_datapoint_id) REFERENCES iot_datapoint(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
+/* Optional condition on the actual value of another datapoint */
+ALTER TABLE iot_rule ADD COLUMN IF NOT EXISTS condition_datapoint_id int NULL COMMENT 'Optional: the rule runs only if the actual value of this datapoint meets the condition' AFTER action_value;
+ALTER TABLE iot_rule ADD COLUMN IF NOT EXISTS condition_operator varchar(2) NULL COMMENT 'Optional: =, !=, < or >, empty means =' AFTER condition_datapoint_id;
+ALTER TABLE iot_rule ADD COLUMN IF NOT EXISTS condition_value varchar(50) NULL COMMENT 'Value the actual value of condition_datapoint_id is compared with' AFTER condition_operator;
+ALTER TABLE iot_rule ADD CONSTRAINT fk_iot_rule_condition_datapoint_id FOREIGN KEY IF NOT EXISTS (condition_datapoint_id) REFERENCES iot_datapoint (id);
 
 ALTER TABLE iot_rule ADD COLUMN IF NOT EXISTS sys_row_id varchar(50) NOT NULL DEFAULT UUID();
 ALTER TABLE iot_rule ADD UNIQUE KEY IF NOT EXISTS unique_key_iot_rule_sys_row_id (sys_row_id);
@@ -837,7 +847,7 @@ INSERT IGNORE INTO api_table(id,alias,table_name,id_field_name,id_field_type,des
 INSERT IGNORE INTO api_table(id,alias,table_name,id_field_name,id_field_type,desc_field_name,description,solution_id)
     VALUES
     (10034,'iot_rule','iot_rule','id','int','name',
-    'Simple smart home rule: when the actual value of trigger_datapoint_id becomes trigger_value (for a button: when the event trigger_value arrives), the target value of action_datapoint_id is set to action_value (on, off or toggle). Several matching rules run in the order of sorting.',
+    'Simple smart home rule: when the actual value of trigger_datapoint_id becomes trigger_value (for a button: when the event trigger_value arrives), the target value of action_datapoint_id is set to action_value (on, off or toggle). Optional condition: the rule runs only if the actual value of condition_datapoint_id compared with condition_operator (=, !=, < or >, empty means =) to condition_value is true; a change of that datapoint does not trigger the rule. Several matching rules run in the order of sorting.',
     10000);
 
 INSERT IGNORE INTO api_table(id,alias,table_name,id_field_name,id_field_type,desc_field_name,description,solution_id)
@@ -845,6 +855,9 @@ INSERT IGNORE INTO api_table(id,alias,table_name,id_field_name,id_field_type,des
     (10035,'iot_datapoint_capability','iot_datapoint_capability','id','string','name',
     'Capabilities of smart home datapoints (switch, sensor, contact, button, ...). is_enabled=0: planned, without effect.',
     10000);
+
+/* existing installations: description with the condition of a rule */
+UPDATE api_table SET description='Simple smart home rule: when the actual value of trigger_datapoint_id becomes trigger_value (for a button: when the event trigger_value arrives), the target value of action_datapoint_id is set to action_value (on, off or toggle). Optional condition: the rule runs only if the actual value of condition_datapoint_id compared with condition_operator (=, !=, < or >, empty means =) to condition_value is true; a change of that datapoint does not trigger the rule. Several matching rules run in the order of sorting.' WHERE id=10034;
 
 /* existing installations: description with device_channel_id */
 UPDATE api_table SET description='Logical datapoint of the smart home (e.g. a light, a button, a sensor) with target value (target_value, written by the restapi, sends the command to the device) and actual value (actual_value, written only by the device). ack_state shows whether the device confirmed the target value: ack, pending or nack. Exactly one origin is set: device_id+channel (Shelly, filled from device_channel_id if that is set), sensor_id (iot_sensor) or iob_state (ioBroker).' WHERE id=10033;
@@ -1026,6 +1039,9 @@ call api_proc_create_table_field_instance(10034,300, 'trigger_datapoint_id','Aus
 call api_proc_create_table_field_instance(10034,400, 'trigger_value','Auslösewert','string',1,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10034,500, 'action_datapoint_id','Ziel-Datenpunkt','int',2,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10034,600, 'action_value','Schaltbefehl (on/off/toggle)','string',1,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10034,610, 'condition_datapoint_id','Bedingung: Datenpunkt','int',2,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10034,620, 'condition_operator','Bedingung: Vergleich (=, !=, <, >)','string',1,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10034,630, 'condition_value','Bedingung: Wert','string',1,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10034,700, 'sorting','Reihenfolge','int',14,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10034,800, 'is_enabled','Aktiv','int',19,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10034,900, 'created_on','Erstellt am','datetime',9,'{"disabled": true}', @out_value);
@@ -2227,6 +2243,7 @@ INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,soluti
     <joins>
         <join type="inner" table="iot_datapoint" alias="t" condition="r.trigger_datapoint_id=t.id"/>
         <join type="inner" table="iot_datapoint" alias="a" condition="r.action_datapoint_id=a.id"/>
+        <join type="left" table="iot_datapoint" alias="b" condition="r.condition_datapoint_id=b.id"/>
     </joins>
     <orderby>
         <field name="name" alias="t" sort="ASC"/>
@@ -2239,6 +2256,9 @@ INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,soluti
         <field name="trigger_value" table_alias="r" alias="trigger_value" header="Wert"/>
         <field name="name" table_alias="a" alias="action_name" header="Ziel-Datenpunkt"/>
         <field name="action_value" table_alias="r" alias="action_value" header="Schaltbefehl"/>
+        <field name="name" table_alias="b" alias="condition_name" header="Bedingung"/>
+        <field name="condition_operator" table_alias="r" alias="condition_operator" header="Vergleich"/>
+        <field name="condition_value" table_alias="r" alias="condition_value" header="Bedingungswert"/>
         <field name="sorting" table_alias="r" alias="sorting" header="Reihenfolge"/>
         <field name="is_enabled" table_alias="r" alias="is_enabled" header="Aktiv"/>
     </select>
@@ -2261,6 +2281,20 @@ UPDATE api_table_view SET fetch_xml=REPLACE(REPLACE(fetch_xml,
     'header="Aktion auf"', 'header="Ziel-Datenpunkt"'),
     'header="Aktion"', 'header="Schaltbefehl"')
     WHERE id=10041;
+
+/* existing installations: condition columns of the rule list */
+UPDATE api_table_view SET fetch_xml=REPLACE(REPLACE(fetch_xml,
+    '        <join type="inner" table="iot_datapoint" alias="a" condition="r.action_datapoint_id=a.id"/>
+    </joins>',
+    '        <join type="inner" table="iot_datapoint" alias="a" condition="r.action_datapoint_id=a.id"/>
+        <join type="left" table="iot_datapoint" alias="b" condition="r.condition_datapoint_id=b.id"/>
+    </joins>'),
+    '        <field name="action_value" table_alias="r" alias="action_value" header="Schaltbefehl"/>',
+    '        <field name="action_value" table_alias="r" alias="action_value" header="Schaltbefehl"/>
+        <field name="name" table_alias="b" alias="condition_name" header="Bedingung"/>
+        <field name="condition_operator" table_alias="r" alias="condition_operator" header="Vergleich"/>
+        <field name="condition_value" table_alias="r" alias="condition_value" header="Bedingungswert"/>')
+    WHERE id=10041 AND fetch_xml NOT LIKE '%condition_name%';
 
 /* iot_datapoint_capability */
 INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,solution_id,fetch_xml) VALUES (

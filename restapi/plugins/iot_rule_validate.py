@@ -7,6 +7,9 @@ import iot_lib_datapoint as datapoints
 # trigger_value must fit the capability of the trigger datapoint (4.1):
 # fixed values for switch, contact and button, a number in the normalized
 # form for sensor (1, not 1.0). Other capabilities are not checked.
+# Optional condition (4.2): condition_datapoint_id and condition_value are set
+# together, condition_operator is =, != (value like trigger_value), < or >
+# (only sensor, a number), empty means =.
 # An update is checked with the stored values of the fields it does not set.
 #
 
@@ -16,7 +19,10 @@ TRIGGER_VALUES={
     "contact": ('open', 'closed'),
     "button": ('single_push', 'double_push', 'triple_push', 'long_push', 'btn_down', 'btn_up'),
 }
-FIELDS=['trigger_datapoint_id', 'trigger_value', 'action_datapoint_id', 'action_value']
+REQUIRED_FIELDS=['trigger_datapoint_id', 'trigger_value', 'action_datapoint_id', 'action_value']
+CONDITION_FIELDS=['condition_datapoint_id', 'condition_operator', 'condition_value']
+FIELDS=REQUIRED_FIELDS+CONDITION_FIELDS
+CONDITION_OPERATORS=('=', '!=', '<', '>')
 
 def config():
     return {"raise_exception": True}
@@ -44,7 +50,7 @@ def _read(api, rule_id):
     return rs.get_result()
 
 def _check(api, rule):
-    for name in FIELDS:
+    for name in REQUIRED_FIELDS:
         if str(rule.get(name) or "")=="":
             raise api.errors.BadRequest(f"Missing {name}")
 
@@ -65,18 +71,54 @@ def _check(api, rule):
     if action['capability']!='switch':
         raise api.errors.BadRequest(f"Action datapoint must have the capability switch, not {action['capability']}")
 
-def _check_trigger_value(api, capability, value):
+    _check_condition(api, rule)
+
+def _check_condition(api, rule):
+    datapoint_id=_text(rule.get('condition_datapoint_id'))
+    operator=_text(rule.get('condition_operator'))
+    value=_text(rule.get('condition_value'))
+
+    if datapoint_id=="":
+        if operator!="" or value!="":
+            raise api.errors.BadRequest("condition_operator and condition_value need a condition_datapoint_id")
+        return
+    if value=="":
+        raise api.errors.BadRequest("Missing condition_value")
+    if operator=="":
+        operator='='
+    if operator not in CONDITION_OPERATORS:
+        raise api.errors.BadRequest(f"condition_operator must be one of {', '.join(CONDITION_OPERATORS)}")
+
+    condition=datapoints.read(api, datapoint_id)
+    if condition==None:
+        raise api.errors.BadRequest(f"Condition datapoint {datapoint_id} not found")
+
+    if operator in ('<', '>'):
+        if condition['capability']!='sensor':
+            raise api.errors.BadRequest(f"condition_operator {operator} needs a condition datapoint with the capability sensor")
+        if not _is_number(datapoints.normalize_value(value)):
+            raise api.errors.BadRequest("condition_value must be a number")
+        return
+
+    if condition['capability']=='button':
+        raise api.errors.BadRequest("A button has no actual value, it cannot be a condition")
+    _check_trigger_value(api, condition['capability'], value, "condition_value")
+
+def _text(value):
+    return "" if value==None else str(value).strip()
+
+def _check_trigger_value(api, capability, value, field="trigger_value"):
     if capability in TRIGGER_VALUES:
         if value not in TRIGGER_VALUES[capability]:
-            raise api.errors.BadRequest(f"trigger_value for {capability} must be one of {', '.join(TRIGGER_VALUES[capability])}")
+            raise api.errors.BadRequest(f"{field} for {capability} must be one of {', '.join(TRIGGER_VALUES[capability])}")
         return
 
     if capability=='sensor':
         normalized=datapoints.normalize_value(value)
         if not _is_number(normalized):
-            raise api.errors.BadRequest("trigger_value for sensor must be a number")
+            raise api.errors.BadRequest(f"{field} for sensor must be a number")
         if normalized!=value:
-            raise api.errors.BadRequest(f"trigger_value for sensor must be written as {normalized}")
+            raise api.errors.BadRequest(f"{field} for sensor must be written as {normalized}")
 
 def _is_number(value):
     try:
