@@ -208,6 +208,9 @@ Datenpunkt 4: Befehl gesendet, der Shelly hat noch nicht bestätigt. Datenpunkt 
 | `trigger_value` | varchar(50) | ja | Wert, zu dem der Istwert wird, bzw. Ereignis bei `button` |
 | `action_datapoint_id` | int | ja | → `iot_datapoint`, dieser Datenpunkt wird gesetzt |
 | `action_value` | varchar(50) | ja | `on`, `off` oder `toggle` |
+| `condition_datapoint_id` | int | nein | → `iot_datapoint`, Bedingung: die Regel läuft nur, wenn der Istwert dieses Datenpunkts passt |
+| `condition_operator` | varchar(2) | nein | `=`, `!=`, `<` oder `>`, leer heißt `=` |
+| `condition_value` | varchar(50) | mit Bedingung | Wert, mit dem der Istwert verglichen wird |
 | `sorting` | int | ja, Default 100 | Reihenfolge, wenn mehrere Regeln passen |
 
 Beispiele:
@@ -218,6 +221,10 @@ Beispiele:
 | 2 | Bewegung macht Licht an | Bewegung Flur | `1` | Licht Flur | `on` |
 | 3 | Treppe folgt Flur | Licht Flur | `on` | Licht Treppe | `on` |
 
+Beispiel mit Bedingung: „Bewegung macht Licht an“ mit `condition_datapoint_id` = Helligkeit Flur, `condition_operator` = `<`, `condition_value` = `50` schaltet nur bei Dunkelheit.
+
+Die Bedingung wird nur geprüft, wenn der Auslöser kommt. Ändert sich der Istwert des Bedingungs-Datenpunkts, löst das die Regel nicht aus. Ist dieser Datenpunkt abgeschaltet oder hat er keinen Istwert, ist die Bedingung nicht erfüllt.
+
 Prüfung beim Speichern (`iot_rule_validate`): `action_datapoint` muss die Fähigkeit `switch` haben, `action_value` muss `on`, `off` oder `toggle` sein, `trigger_datapoint` und `action_datapoint` dürfen nicht gleich sein. `trigger_value` muss zur Fähigkeit des `trigger_datapoint` passen (Werte in 4.1):
 
 | Fähigkeit des Auslösers | erlaubtes `trigger_value` |
@@ -226,6 +233,8 @@ Prüfung beim Speichern (`iot_rule_validate`): `action_datapoint` muss die Fähi
 | `contact` | `open`, `closed` |
 | `button` | Ereignis des Shelly-Eingangs: `single_push`, `double_push`, `triple_push`, `long_push`, `btn_down`, `btn_up` |
 | `sensor` | Zahl in der festen Schreibweise, also `1` statt `1.0`. Die Engine vergleicht Text, `1.0` würde nie auslösen. Die Fehlermeldung nennt die richtige Schreibweise. |
+
+Bedingung: `condition_datapoint_id` und `condition_value` nur zusammen. Bei `=` und `!=` muss `condition_value` wie `trigger_value` zur Fähigkeit des Bedingungs-Datenpunkts passen (Tabelle oben), ein Taster ist als Bedingung nicht erlaubt, er hat keinen Istwert. `<` und `>` nur bei `sensor` und mit einer Zahl, verglichen wird als Zahl.
 
 Andere Fähigkeiten (vorgesehen, nicht umgesetzt) prüft der Validator noch nicht. Bei einem Update werden fehlende Felder aus dem gespeicherten Datensatz ergänzt, ein neuer Auslöser wird also gegen den gespeicherten `trigger_value` geprüft.
 
@@ -447,8 +456,9 @@ Ein Plugin genügt: `iot_datapoint_after_update` (`iot_datapoint` / `update` / `
 
 1. Aktive Regeln mit `trigger_datapoint_id = datapoint_id` lesen, sortiert nach `sorting`.
 2. Regel passt, wenn `trigger_value` = `new` bzw. = `event`.
-3. Für jede passende Regel den Sollwert des `action_datapoint` schreiben (`toggle` vom Istwert aus, 5.2, 3).
-4. `output`: `{"rules": [<id>, …]}` der ausgeführten Regeln.
+3. Hat die Regel eine Bedingung, den Istwert des `condition_datapoint` prüfen (4.2), sonst die Regel überspringen.
+4. Für jede passende Regel den Sollwert des `action_datapoint` schreiben (`toggle` vom Istwert aus, 5.2, 3).
+5. `output`: `{"rules": [<id>, …]}` der ausgeführten Regeln.
 
 Die Engine schreibt nur Sollwerte. Gesendet wird über das Plugin am Sollwert (6.2).
 
@@ -524,6 +534,7 @@ Nächste freie ID am 19.12.2026: 10000052.
 - `iot_datapoint_shelly`: `NotifyStatus` nur mit `switch:0`, Teilmeldung ohne `output` (nichts tun), `NotifyEvent`
 - Abläufe 5.3 bis 5.5 von Anfang bis Ende mit nachgespielten MQTT-Meldungen
 - `iot_rule_validate`: ungültige Aktion, gleicher Datenpunkt, falsche Fähigkeit
+- Bedingung: `=`, `!=`, `<`/`>` als Zahl, ohne Istwert oder abgeschaltet nicht erfüllt, Prüfung beim Speichern
 
 Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
 
@@ -538,6 +549,7 @@ Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
 | 3 | X-Sense: `iot_plugin_xsense_sensor`, Herkunft `sensor_id` in `iot_setlast_value` | umgesetzt (20.12.2026) |
 | 4 | ioBroker: `iob/#`, `iot_datapoint_iob`, `send` nach `iob/…/set` | offen |
 | – | Gerätekanal: `device_channel_id`, `iot_datapoint_channel`, `iot_device_channel_after_update`, Auswahl-Ansicht 10045 (4.1) | umgesetzt (21.12.2026) |
+| – | Bedingung an Regeln: `condition_datapoint_id`, `condition_operator`, `condition_value` (4.2, 6.3) | umgesetzt (21.12.2026) |
 
 - **Regeln:** `iot_datapoint_after_update` ruft `iot_rule_execute` mit `required=False` auf. Ist der Handler auf einer Instanz abgeschaltet, laufen keine Regeln, Schalten und `ack_state` funktionieren weiter.
 - **IDs für spätere Stufen:** Handler 10000057 (`iot_datapoint_iob`).
@@ -565,7 +577,7 @@ Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
 
 ## 13. Folgethemen
 
-- Bedingungen an Regeln (`iot_rule_condition`: Uhrzeit, Sonne, Zustand anderer Datenpunkte)
+- Weitere Bedingungen an Regeln (`iot_rule_condition`: Uhrzeit, Sonne, mehrere Datenpunkte). Eine Bedingung auf einen Datenpunkt gibt es schon (4.2)
 - mehrere Aktionen und Verzögerung (`iot_rule_action`, „aus nach 5 min“, Neustart bei erneutem Auslösen)
 - Szenen (`iot_scene`)
 - Quelle einer Änderung (restapi, App, ioBroker) und Pausieren der Automatik nach Bedienung von Hand
