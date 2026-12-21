@@ -2180,10 +2180,17 @@ INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,soluti
     <select>
         <field name="id" table_alias="c" alias="id"/>
         <field name="name" table_alias="d" alias="group_name"/>
+        <field name="id" table_alias="d" alias="group_device"/>
         <field name="channel" table_alias="c" alias="channel" func="concat" string_before="Kanal "/>
         <field name="name" table_alias="c" alias="name"/>
     </select>
 </restapi>');
+
+/* existing installations: device id (shows the Shelly model) in the group header */
+UPDATE api_table_view SET fetch_xml=REPLACE(fetch_xml,
+    '<field name="name" table_alias="d" alias="group_name"/>',
+    '<field name="name" table_alias="d" alias="group_name"/>\n        <field name="id" table_alias="d" alias="group_device"/>')
+    WHERE id=10045 AND fetch_xml NOT LIKE '%group_device%';
 
 /* iot_rule */
 INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,solution_id,fetch_xml) VALUES (
