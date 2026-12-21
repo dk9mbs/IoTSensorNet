@@ -2156,14 +2156,37 @@ INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,soluti
 INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,solution_id,fetch_xml) VALUES (
 10040,'SELECTVIEW','default',10033,'id',10000,'<restapi type="select">
     <table name="iot_datapoint" alias="d"/>
+    <joins>
+        <join type="inner" table="iot_datapoint_capability" alias="c" condition="d.capability=c.id"/>
+    </joins>
     <orderby>
+        <field name="name" alias="c" sort="ASC"/>
         <field name="name" alias="d" sort="ASC"/>
     </orderby>
     <select>
         <field name="id" table_alias="d" alias="id"/>
+        <field name="name" table_alias="c" alias="group_name"/>
         <field name="name" table_alias="d" alias="name"/>
     </select>
 </restapi>');
+
+/* existing installations: dropdown of iot_datapoint grouped by capability */
+UPDATE api_table_view SET fetch_xml='<restapi type="select">
+    <table name="iot_datapoint" alias="d"/>
+    <joins>
+        <join type="inner" table="iot_datapoint_capability" alias="c" condition="d.capability=c.id"/>
+    </joins>
+    <orderby>
+        <field name="name" alias="c" sort="ASC"/>
+        <field name="name" alias="d" sort="ASC"/>
+    </orderby>
+    <select>
+        <field name="id" table_alias="d" alias="id"/>
+        <field name="name" table_alias="c" alias="group_name"/>
+        <field name="name" table_alias="d" alias="name"/>
+    </select>
+</restapi>'
+    WHERE id=10040 AND fetch_xml NOT LIKE '%group_name%';
 
 /* iot_device_channel: dropdown of iot_datapoint.device_channel_id, grouped by device */
 INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,solution_id,fetch_xml) VALUES (
