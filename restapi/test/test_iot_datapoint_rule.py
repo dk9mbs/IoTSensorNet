@@ -493,6 +493,48 @@ class TestIotDatapoint(unittest.TestCase):
         self.assertIn("trigger_value", self._assert_rejected(self._update, "iot_rule", rule, trigger_datapoint_id=self._second_light()))
         self.assertIn("trigger_value", self._assert_rejected(self._update, "iot_rule", rule, trigger_value="on"))
 
+    # --- datapoint linked to a device channel ---
+
+    def _channel(self, channel, name="Kanal"):
+        return self._insert("iot_device_channel", name=f"{PREFIX} {name} {channel}", device_id=DEVICE, channel=channel)
+
+    def test_device_channel_sets_origin(self):
+        channel=self._channel("2")
+        button=self._insert("iot_datapoint", name=f"{PREFIX} Taster ueber Kanal", capability="button", device_channel_id=channel)
+
+        dp=self._get(button)
+        self.assertEqual((dp['device_id'], dp['channel']), (DEVICE, "2"))
+
+        # the Shelly event reaches the datapoint over device_id + channel
+        self._shelly_event(2, "single_push")
+        self.assertEqual(self._get(button)['last_event'], "single_push")
+
+    def test_device_channel_unknown_is_rejected(self):
+        self.assertIn("not found", self._assert_rejected(self._insert, "iot_datapoint",
+            name=f"{PREFIX} Taster ohne Kanal", capability="button", device_channel_id=-1))
+
+    def test_device_channel_change_of_datapoint(self):
+        button=self._insert("iot_datapoint", name=f"{PREFIX} Taster wechselt", capability="button", device_channel_id=self._channel("1"))
+        self._update("iot_datapoint", button, device_channel_id=self._channel("3"))
+        self.assertEqual(self._get(button)['channel'], "3")
+
+    def test_device_channel_change_is_copied_to_datapoints(self):
+        channel=self._channel("1")
+        button=self._insert("iot_datapoint", name=f"{PREFIX} Taster folgt", capability="button", device_channel_id=channel)
+        switch=self._insert("iot_datapoint", name=f"{PREFIX} Schalter folgt", capability="switch", device_channel_id=channel)
+
+        # a new name changes nothing, a new channel number reaches both datapoints
+        self._update("iot_device_channel", channel, name=f"{PREFIX} umbenannt")
+        self.assertEqual(self._get(button)['channel'], "1")
+        self._update("iot_device_channel", channel, channel="3")
+        self.assertEqual((self._get(button)['channel'], self._get(switch)['channel']), ("3", "3"))
+
+    def test_datapoint_without_device_channel_unchanged(self):
+        # origin entered directly (e.g. by tests or the API) still works
+        self.assertEqual((self._get(self.light)['device_id'], self._get(self.light)['channel']), (DEVICE, "0"))
+        self._update("iot_datapoint", self.light, name=f"{PREFIX} Licht neu")
+        self.assertEqual(self._get(self.light)['channel'], "0")
+
     # --- stage 3: X-Sense ---
 
     def _xsense(self, detector, sensor, kind, payload):

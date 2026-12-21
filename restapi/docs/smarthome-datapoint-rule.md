@@ -141,6 +141,7 @@ Die Basis meldet jeden Rauchmelder (Modell XS01-M, im Haus 12 Stück) mit fünf 
 | `capability` | varchar(20) | ja | → `iot_datapoint_capability` (4.3), z. B. `switch`, `sensor`, `contact`, `button` |
 | `device_id` | varchar(250) | nein | Herkunft Shelly: → `iot_device.id` |
 | `channel` | varchar(50) | nein | Herkunft Shelly: Kanal bzw. Eingang, z. B. `0` |
+| `device_channel_id` | int | nein | Herkunft Shelly: → `iot_device_channel.id`. Setzt `device_id` und `channel` (siehe unten) |
 | `sensor_id` | varchar(250) | nein | Herkunft Messwert: → `iot_sensor.id` |
 | `iob_state` | varchar(250) | nein | Herkunft ioBroker: State-ID, z. B. `govee.0.H6159_A1B2.power` |
 | `target_value` | varchar(50) | nein | Sollwert, schreibt nur die restapi |
@@ -153,6 +154,13 @@ Die Basis meldet jeden Rauchmelder (Modell XS01-M, im Haus 12 Stück) mit fünf 
 | `is_enabled` | smallint | ja, Default -1 | `0`: Datenpunkt wird nicht aktualisiert und löst nichts aus |
 
 **Herkunft:** Genau eine Herkunft ist gefüllt: `device_id` + `channel`, `sensor_id` oder `iob_state`. Ein Gerätetausch ändert nur die Herkunft, Regeln und UI bleiben gleich. Eine Herkunft darf nur einem Datenpunkt zugeordnet sein (eindeutiger Schlüssel je Herkunft). Ausnahme Shelly: Ein Kanal kann einen Taster (Eingang `<n>`) und einen Schalter (`switch:<n>`) mit derselben Nummer tragen, z. B. ein Plus 1PM mit Wandschalter im Modus „detached“. Der Schlüssel ist deshalb `device_id` + `channel` + `capability`: Ereignisse gehen an den Datenpunkt mit Fähigkeit `button`, Statuswerte an den anderen.
+
+**Gerätekanal statt Eingabe** (21.12.2026): Im Formular wählt man den Shelly-Kanal aus `iot_device_channel` (`device_channel_id`), statt Gerät und Kanalnummer einzutippen. Die Liste zeigt die Kanäle nach Gerät gruppiert, z. B. „Flur EG II“ → „Kanal 2 · Stufenbeleuchtung Treppenhaus (unten)“ (Auswahl-Ansicht 10045, restapi ab der `SELECTVIEW`-Auswahlliste). Das Plugin `iot_datapoint_channel` (vor `insert`/`update`) kopiert `device_id` und `channel` des Kanals in den Datenpunkt. Die Herkunft bleibt damit `device_id` + `channel` + `capability`: Shelly-Plugin, Senden und eindeutiger Schlüssel ändern sich nicht. `device_id` und `channel` sind im Formular nur noch lesbar.
+
+- Ein Kanal kann einen Taster und einen Schalter tragen (Ausnahme oben): beide Datenpunkte zeigen auf dieselbe Zeile, die Fähigkeit unterscheidet sie.
+- Ändern sich `device_id` oder `channel` eines Kanals (Gerätetausch), zieht `iot_device_channel_after_update` alle verknüpften Datenpunkte nach. Ein neuer Name des Kanals ändert nichts.
+- Ein unbekannter Kanal wird abgelehnt, ein leeres `device_channel_id` ändert nichts. Löschen eines verknüpften Kanals verhindert der Fremdschlüssel.
+- `iot_device_channel` bleibt unverändert (2). Schaltkanäle legt `iot_plugin_shelly_notify_status` an, Eingänge (z. B. der Plus i4) legt man von Hand an.
 
 **Werte:** Text in einer festen Schreibweise je Fähigkeit:
 
@@ -467,13 +475,16 @@ Nächste freie ID am 19.12.2026: 10000052.
 | 10000057 | `iot_datapoint_iob` | `iot_iob` | `mqtt_message` | `after` |
 | 10000058 | `iot_datapoint_pending_timeout` | `$timer_every_minute` | `execute` | `after` |
 | 10000059 | `iot_plugin_xsense_sensor` | `iot_xsense` | `mqtt_message` | `after` |
+| 10000060 | `iot_datapoint_channel` | `iot_datapoint` | `insert` | `before` |
+| 10000061 | `iot_datapoint_channel` | `iot_datapoint` | `update` | `before` |
+| 10000062 | `iot_device_channel_after_update` | `iot_device_channel` | `update` | `after` |
 
 ## 7. Metadaten in der restapi
 
 - `api_table`: `iot_datapoint` (10033, Beschreibungsfeld `name`), `iot_rule` (10034, Beschreibungsfeld `name`), `iot_datapoint_capability` (10035, ID-Typ `string`, Beschreibungsfeld `name`), alle mit Beschreibung für MCP und Agenten (`api_table.description`).
-- Feldinstanzen mit Lookups: `capability` → `iot_datapoint_capability`, `room_id` → `iot_room`, `device_id` → `iot_device`, `sensor_id` → `iot_sensor`, `trigger_datapoint_id` und `action_datapoint_id` → `iot_datapoint`. `actual_value`, `actual_on`, `last_event`, `target_on`, `ack_state` und `ack_on` mit `{"disabled": true}`.
+- Feldinstanzen mit Lookups: `capability` → `iot_datapoint_capability`, `room_id` → `iot_room`, `device_id` → `iot_device`, `device_channel_id` → `iot_device_channel`, `sensor_id` → `iot_sensor`, `trigger_datapoint_id` und `action_datapoint_id` → `iot_datapoint`. `actual_value`, `actual_on`, `last_event`, `target_on`, `ack_state`, `ack_on`, `device_id` und `channel` mit `{"disabled": true}`.
 - `api_setting`: `iot.datapoint.pending_timeout_sec` = `30` (`INSERT IGNORE`, Lösung 10000).
-- Views `default` für alle drei Tabellen. Liste der Datenpunkte mit Raum, Name, Sollwert, Istwert und Zeitpunkt.
+- Views `default` für alle drei Tabellen. Liste der Datenpunkte mit Raum, Name, Sollwert, Istwert und Zeitpunkt. Auswahl-Ansicht 10045 für `iot_device_channel` (Gruppe Gerät, Text „Kanal n · Name“).
 - Navigation in App 10000: „Datenpunkte“, „Regeln“ und „Fähigkeiten“.
 - Rechte wie bei `iot_room`.
 
@@ -526,6 +537,7 @@ Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
 | 2 | `iot_rule`, `iot_rule_validate`, `iot_rule_execute`, Taster (`NotifyEvent`, `set_event`, `last_event`), eindeutiger Schlüssel `device_id` + `channel` + `capability` | umgesetzt (20.12.2026) |
 | 3 | X-Sense: `iot_plugin_xsense_sensor`, Herkunft `sensor_id` in `iot_setlast_value` | umgesetzt (20.12.2026) |
 | 4 | ioBroker: `iob/#`, `iot_datapoint_iob`, `send` nach `iob/…/set` | offen |
+| – | Gerätekanal: `device_channel_id`, `iot_datapoint_channel`, `iot_device_channel_after_update`, Auswahl-Ansicht 10045 (4.1) | umgesetzt (21.12.2026) |
 
 - **Regeln:** `iot_datapoint_after_update` ruft `iot_rule_execute` mit `required=False` auf. Ist der Handler auf einer Instanz abgeschaltet, laufen keine Regeln, Schalten und `ack_state` funktionieren weiter.
 - **IDs für spätere Stufen:** Handler 10000057 (`iot_datapoint_iob`).
