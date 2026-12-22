@@ -14,6 +14,8 @@ import random
 # values to the other one.
 #   {"sensor_id": <iot_sensor.id>}                          measured value
 #   {"iob_state": <ioBroker state id>}                      ioBroker
+# A datapoint may also have the origin action (own plugin, called by send)
+# or none at all (only confirmed by iot_datapoint_set with ack=true).
 #
 
 BROKER="smarthome"
@@ -21,11 +23,21 @@ SHELLY_SRC="iot_restapi/shelly/status"
 
 ORIGIN_FIELDS=['device_id', 'channel', 'sensor_id', 'iob_state']
 
-FIELDS=['id', 'name', 'capability', 'device_id', 'channel', 'sensor_id', 'iob_state',
+FIELDS=['id', 'name', 'capability', 'device_id', 'channel', 'sensor_id', 'iob_state', 'action',
     'target_value', 'actual_value', 'last_event', 'ack_state', 'is_enabled']
+
+# actions a datapoint may call to send (field action)
+SEND_ACTION_PREFIX="iot_send_"
+SWITCH_VALUES=('on', 'off')
 
 class SendError(Exception):
     pass
+
+#
+# True if the name may be used as action of a datapoint.
+#
+def is_send_action(name):
+    return isinstance(name, str) and name.startswith(SEND_ACTION_PREFIX) and len(name)>len(SEND_ACTION_PREFIX)
 
 #
 # Text form of a value: numbers without needless decimals (1.0000 -> 1,
@@ -150,7 +162,7 @@ def read_by_origin(api, origin, button=False):
 def is_active(datapoint):
     return datapoint['is_enabled']!=0 and datapoint['capability_is_enabled']!=0
 
-def _update(api, datapoint_id, values):
+def _update(api, datapoint_id, values, run_as_system=True):
     fields="\n".join(f'<field name="{name}" value="{api.db.escape(value)}"/>' for name, value in values.items())
     fetch=f"""
     <restapi type="update">
@@ -163,7 +175,7 @@ def _update(api, datapoint_id, values):
         </filter>
     </restapi>
     """
-    api.db.fetchxml(fetch, run_as_system=True)
+    api.db.fetchxml(fetch, run_as_system=run_as_system)
 
 #
 # Writes the actual value of the datapoint of the origin, only if it changed.
@@ -198,8 +210,18 @@ def set_event(api, origin, event):
 # Sets the target value of a datapoint (UI, rules). The command to the device
 # is sent by iot_datapoint_after_update.
 #
-def set_target(api, datapoint_id, value):
-    _update(api, datapoint_id, {"target_value": normalize_value(value), "target_on": datetime.datetime.now()})
+def set_target(api, datapoint_id, value, run_as_system=True):
+    _update(api, datapoint_id, {"target_value": normalize_value(value), "target_on": datetime.datetime.now()}, run_as_system)
+
+#
+# Feedback without device (iot_datapoint_set with ack=true): target and
+# actual value in one update, iot_datapoint_after_update then sets ack and
+# runs the rules like after a status message of a device. Nothing is sent.
+#
+def set_confirmed(api, datapoint_id, value, run_as_system=True):
+    now=datetime.datetime.now()
+    value=normalize_value(value)
+    _update(api, datapoint_id, {"target_value": value, "target_on": now, "actual_value": value, "actual_on": now}, run_as_system)
 
 #
 # Writes ack_state and ack_on (and further fields without effect on the
@@ -221,7 +243,7 @@ def set_ack_state(api, datapoint, ack_state, **values):
 def send(api, datapoint, value):
     if datapoint['capability']!='switch':
         raise SendError(f"Capability {datapoint['capability']} can not be sent")
-    if value not in ('on', 'off'):
+    if value not in SWITCH_VALUES:
         raise SendError(f"Invalid value for a switch: {value}")
 
     if datapoint.get('device_id'):
@@ -233,6 +255,9 @@ def send(api, datapoint, value):
         payload={"id": random.randint(1, 2**31-1), "src": SHELLY_SRC, "method": "Switch.Set",
             "params": {"id": channel, "on": value=='on'}}
         topic=f"{datapoint['device_id']}/rpc"
+    elif datapoint.get('action'):
+        _send_by_action(api, datapoint, value)
+        return
     else:
         raise SendError(f"Datapoint {datapoint['id']} has no origin that can be sent to")
 
@@ -240,3 +265,17 @@ def send(api, datapoint, value):
         api.mqtt.publish(topic, api.json.dumps(payload), broker=BROKER)
     except Exception as err:
         raise SendError(f"Publish to {topic} failed: {err}")
+
+#
+# Origin action: the own plugin switches the device and reports its
+# feedback later with iot_datapoint_set (ack=true). Every error of the
+# action, also a missing one, is a SendError (nack).
+#
+def _send_by_action(api, datapoint, value):
+    action=datapoint['action']
+    if not is_send_action(action):
+        raise SendError(f"Action {action} of datapoint {datapoint['id']} must start with {SEND_ACTION_PREFIX}")
+    try:
+        api.action.call(action, {"datapoint_id": datapoint['id'], "value": value})
+    except Exception as err:
+        raise SendError(f"Action {action} failed: {err}")

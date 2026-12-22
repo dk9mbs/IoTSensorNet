@@ -144,7 +144,7 @@ Die Basis meldet jeden Rauchmelder (Modell XS01-M, im Haus 12 Stück) mit fünf 
 | `device_channel_id` | int | nein | Herkunft Shelly: → `iot_device_channel.id`. Setzt `device_id` und `channel` (siehe unten) |
 | `sensor_id` | varchar(250) | nein | Herkunft Messwert: → `iot_sensor.id` |
 | `iob_state` | varchar(250) | nein | Herkunft ioBroker: State-ID, z. B. `govee.0.H6159_A1B2.power` |
-| `action` | varchar(100) | nein | Herkunft eigenes Plugin (geplant): Aktion, die `send` aufruft, Name mit Präfix `iot_send_` (6.2) |
+| `action` | varchar(100) | nein | Herkunft eigenes Plugin: Aktion, die `send` aufruft, Name mit Präfix `iot_send_` (6.2) |
 | `target_value` | varchar(50) | nein | Sollwert, schreibt nur die restapi |
 | `target_on` | datetime | nein | Zeitpunkt des Sollwerts |
 | `actual_value` | varchar(50) | nein | Istwert, schreibt nur das Gerät (über Plugins, 6) |
@@ -154,7 +154,7 @@ Die Basis meldet jeden Rauchmelder (Modell XS01-M, im Haus 12 Stück) mit fünf 
 | `ack_on` | datetime | nein | seit wann `ack_state` gilt |
 | `is_enabled` | smallint | ja, Default -1 | `0`: Datenpunkt wird nicht aktualisiert und löst nichts aus |
 
-**Herkunft:** Höchstens eine Herkunft ist gefüllt: `device_id` + `channel`, `sensor_id`, `iob_state` oder `action` (geplant). Ein Datenpunkt ohne Herkunft lässt sich speichern: Sein Sollwert wird nicht gesendet (`nack`), bestätigt wird er nur über `iot_datapoint_set` mit `ack=true` (6.6), z. B. als Variable. Ein Gerätetausch ändert nur die Herkunft, Regeln und UI bleiben gleich. Eine Herkunft darf nur einem Datenpunkt zugeordnet sein (eindeutiger Schlüssel je Herkunft). Ausnahme Shelly: Ein Kanal kann einen Taster (Eingang `<n>`) und einen Schalter (`switch:<n>`) mit derselben Nummer tragen, z. B. ein Plus 1PM mit Wandschalter im Modus „detached“. Der Schlüssel ist deshalb `device_id` + `channel` + `capability`: Ereignisse gehen an den Datenpunkt mit Fähigkeit `button`, Statuswerte an den anderen.
+**Herkunft:** Höchstens eine Herkunft ist gefüllt: `device_id` + `channel`, `sensor_id`, `iob_state` oder `action`. Ein Datenpunkt ohne Herkunft lässt sich speichern: Sein Sollwert wird nicht gesendet (`nack`), bestätigt wird er nur über `iot_datapoint_set` mit `ack=true` (6.6), z. B. als Variable. Ein Gerätetausch ändert nur die Herkunft, Regeln und UI bleiben gleich. Eine Herkunft darf nur einem Datenpunkt zugeordnet sein (eindeutiger Schlüssel je Herkunft). Ausnahme Shelly: Ein Kanal kann einen Taster (Eingang `<n>`) und einen Schalter (`switch:<n>`) mit derselben Nummer tragen, z. B. ein Plus 1PM mit Wandschalter im Modus „detached“. Der Schlüssel ist deshalb `device_id` + `channel` + `capability`: Ereignisse gehen an den Datenpunkt mit Fähigkeit `button`, Statuswerte an den anderen.
 
 **Gerätekanal statt Eingabe** (21.12.2026): Im Formular wählt man den Shelly-Kanal aus `iot_device_channel` (`device_channel_id`), statt Gerät und Kanalnummer einzutippen. Die Liste zeigt die Kanäle nach Gerät gruppiert, z. B. „Flur EG II“ → „Kanal 2 · Stufenbeleuchtung Treppenhaus (unten)“ (Auswahl-Ansicht 10045, restapi ab der `SELECTVIEW`-Auswahlliste). Das Plugin `iot_datapoint_channel` (vor `insert`/`update`) kopiert `device_id` und `channel` des Kanals in den Datenpunkt. Die Herkunft bleibt damit `device_id` + `channel` + `capability`: Shelly-Plugin, Senden und eindeutiger Schlüssel ändern sich nicht. `device_id` und `channel` sind im Formular nur noch lesbar.
 
@@ -184,7 +184,7 @@ Die Basis meldet jeden Rauchmelder (Modell XS01-M, im Haus 12 Stück) mit fünf 
 
 Sie stehen in `iot_datapoint_capability` mit `is_enabled=0` (4.3). In dieser Stufe lehnt `iot_rule_validate` sie als `action_datapoint` ab, und `send` kennt nur `switch`.
 
-**Schreibrechte:** `target_value` schreibt die restapi (Regeln, UI, MCP mit `update_record` oder `smarthome_set_datapoint`). `actual_value`, `actual_on` und `last_event` schreiben nur die Plugins aus 6.1 und `iot_datapoint_set` mit `ack=true` (6.6, geplant), `ack_state` und `ack_on` nur die Plugins aus 6.2 und 6.4. Im Formular sind sie `disabled`.
+**Schreibrechte:** `target_value` schreibt die restapi (Regeln, UI, MCP mit `update_record` oder `smarthome_set_datapoint`). `actual_value`, `actual_on` und `last_event` schreiben nur die Plugins aus 6.1 und `iot_datapoint_set` mit `ack=true` (6.6), `ack_state` und `ack_on` nur die Plugins aus 6.2 und 6.4. Im Formular sind sie `disabled`.
 
 Beispiele:
 
@@ -289,7 +289,7 @@ Startwerte (`INSERT IGNORE`):
 | Feld | Wer schreibt | Folge |
 |---|---|---|
 | Sollwert | nur die restapi | das Plugin am Sollwert schickt den Befehl ans Gerät |
-| Istwert | nur das Gerät (über Plugins), oder `iot_datapoint_set` mit `ack=true` als Rückmeldung, z. B. von einem eigenen Plugin (6.6, geplant) | Sollwert wird angeglichen, Regeln werden geprüft |
+| Istwert | nur das Gerät (über Plugins), oder `iot_datapoint_set` mit `ack=true` als Rückmeldung, z. B. von einem eigenen Plugin (6.6) | Sollwert wird angeglichen, Regeln werden geprüft |
 
 **Ein Schaltbefehl wird nur gesendet, wenn sich der Sollwert ändert und vom Istwert abweicht.** Nichts anderes sendet etwas.
 
@@ -440,7 +440,7 @@ Ein Plugin genügt: `iot_datapoint_after_update` (`iot_datapoint` / `update` / `
 - **Sollwert:** Verglichen wird mit dem gespeicherten Istwert, nicht mit dem alten Sollwert. Das braucht kein `old_value` und klappt deshalb auch, wenn ein Update mehrere Datenpunkte ändert (dann je Datenpunkt aus `affected_record_ids`).
 - **`ack_state` schreiben:** Das Plugin schreibt `ack_state` und `ack_on` ohne `target_value`, `actual_value` und `last_event`. Dieses Update löst deshalb nichts weiter aus.
 - **Istwert:** Den schreibt nur `set_actual`, immer für einen Datenpunkt. Ändert ein Update trotzdem mehrere Datenpunkte, ist `old_value` `None`, und das Plugin löst keine Regel aus.
-- **`pending` vor dem Senden** (geplant mit der Aktion): Das Plugin schreibt `pending` vor `send`, nicht danach. Bestätigt eine Aktion noch während `send` (`iot_datapoint_set` mit `ack=true`), bliebe sonst ein später geschriebenes `pending` stehen. Schlägt `send` fehl, folgt `nack`.
+- **`pending` vor dem Senden:** Das Plugin schreibt `pending` vor `send`, nicht danach. Bestätigt eine Aktion noch während `send` (`iot_datapoint_set` mit `ack=true`), bliebe sonst ein später geschriebenes `pending` stehen. Schlägt `send` fehl, folgt `nack`.
 
 `iot_datapoint_after_update` hat `raise_exception: False`: Ein Fehler in einer Regel oder beim Senden wird protokolliert, der Istwert bleibt geschrieben.
 
@@ -451,7 +451,7 @@ Ein Plugin genügt: `iot_datapoint_after_update` (`iot_datapoint` / `update` / `
 | Shelly-Kanal | `<device_id>/rpc`: `{"id": …, "src": "iot_restapi/shelly/status", "method": "Switch.Set", "params": {"id": <channel>, "on": true/false}}` (wie `iot_action_shelly_mqtt`) |
 | ioBroker | `iob/<state-pfad>/set`: `true`/`false` |
 | Messwert | nichts, ein Sensor wird nicht geschaltet |
-| Aktion (geplant) | kein MQTT: `api.action.call(<action>, {"datapoint_id": …, "value": "on"/"off"})`. Das eigene Plugin schaltet das Gerät und meldet die Rückmeldung mit `api.action.call('iot_datapoint_set', {"datapoint_id": …, "value": …, "ack": true})` (6.6). Sofort oder später, ohne Rückmeldung wird es nach der Wartezeit `nack` wie bei einem Shelly. Nur Aktionen mit Präfix `iot_send_`, geprüft beim Speichern und vor dem Aufruf. Fehler der Aktion oder nicht registrierte Aktion: `nack`, Fehler ins Log (entschieden 22.12.2026) |
+| Aktion | kein MQTT: `api.action.call(<action>, {"datapoint_id": …, "value": "on"/"off"})`. Das eigene Plugin schaltet das Gerät und meldet die Rückmeldung mit `api.action.call('iot_datapoint_set', {"datapoint_id": …, "value": …, "ack": true})` (6.6). Sofort oder später, ohne Rückmeldung wird es nach der Wartezeit `nack` wie bei einem Shelly. Nur Aktionen mit Präfix `iot_send_`, geprüft beim Speichern und vor dem Aufruf. Fehler der Aktion oder nicht registrierte Aktion: `nack`, Fehler ins Log (entschieden 22.12.2026) |
 | keine | nichts, `nack` wie heute. Bestätigt wird nur über `iot_datapoint_set` mit `ack=true` |
 
 ### 6.3 Aktion `iot_rule_execute` (Regel-Engine)
@@ -477,7 +477,7 @@ Die Engine schreibt nur Sollwerte. Gesendet wird über das Plugin am Sollwert (6
 
 Nicht neu senden, keine Regel, kein Alarm (4.4).
 
-### 6.5 Status an ein Dashboard `iot_datapoint_publish_state` (geplant)
+### 6.5 Status an ein Dashboard `iot_datapoint_publish_state`
 
 Ein externes Dashboard zeigt Sollwert, Istwert und `ack_state` jedes Datenpunkts sofort an und schaltet über die REST-API. Die Logik bleibt in IoTSensorNet, das Dashboard zeigt an und schickt Sollwerte.
 
@@ -515,7 +515,7 @@ restapi/<instance>/solution/iot/event/iot_datapoint/event/<id>
 
 **Nicht Teil davon:** eigener WebSocket- oder SSE-Endpunkt in der restapi, Verläufe von Messwerten (dafür gibt es die REST-API von `iot_sensor_data`). Der Broker braucht für ein Dashboard im Browser einen WebSocket-Listener und einen Benutzer, der die Topics nur lesen darf. Das richtet der Betreiber ein.
 
-### 6.6 MCP-Tool `smarthome_set_datapoint` (geplant)
+### 6.6 MCP-Tool `smarthome_set_datapoint`
 
 Mit `update_record` kann ein Modell `target_value` zwar ändern, erkennt aber nicht, dass damit ein Gerät geschaltet wird. Ein eigenes Tool beschreibt genau das und kann nur das.
 
@@ -529,7 +529,7 @@ Mit `update_record` kann ein Modell `target_value` zwar ändern, erkennt aber ni
 
 **`ack=false`: schalten.** Setzt den Sollwert. Danach der bekannte Ablauf (5.4): Befehl an das Gerät, `pending`, `ack` oder `nack`, Regeln mit der Rückmeldung. Das Tool wartet nicht auf die Bestätigung (entschieden 22.12.2026) und antwortet meist mit `pending`.
 
-**`ack=true`: Rückmeldung.** Sollwert und Istwert werden in einem Update auf `value` gesetzt, `ack_state` auf `ack`. Es wird nichts gesendet (Soll = Ist), es gibt kein `pending`. Sonst läuft alles wie bei einer echten Rückmeldung: Ändert sich der Istwert, startet `iot_rule_execute`, Bedingungen anderer Regeln sehen ihn sofort, der Status-Push (6.5) sendet ihn. Gleicher Wert: nichts passiert. `toggle` geht auch hier, berechnet aus dem Istwert. Wofür:
+**`ack=true`: Rückmeldung.** Sollwert und Istwert werden in einem Update auf `value` gesetzt, `ack_state` auf `ack`. Es wird nichts gesendet (Soll = Ist), es gibt kein `pending`. Sonst läuft alles wie bei einer echten Rückmeldung: Ändert sich der Istwert, startet `iot_rule_execute`, Bedingungen anderer Regeln sehen ihn sofort, der Status-Push (6.5) sendet ihn. Gleicher Istwert: keine Regel, ein offenes `pending` oder `nack` wird aber `ack`. `toggle` geht auch hier, berechnet aus dem Istwert. Wofür:
 
 - **Eigenes Plugin** (Herkunft `action`, 6.2): meldet so die Rückmeldung seines Geräts, `pending` wird `ack`.
 - **Variable:** ein Datenpunkt ohne Herkunft, gesetzt immer mit `ack=true`, z. B. „Automatik Garten“ als Bedingung von Regeln (`condition_datapoint_id`, Wert `on`). Ohne Herkunft ist ein Datenpunkt nicht von selbst eine Variable: `ack=false`, UI und Regeln ergeben `nack`.
@@ -572,16 +572,18 @@ Nächste freie ID am 19.12.2026: 10000052.
 | 10000060 | `iot_datapoint_channel` | `iot_datapoint` | `insert` | `before` |
 | 10000061 | `iot_datapoint_channel` | `iot_datapoint` | `update` | `before` |
 | 10000062 | `iot_device_channel_after_update` | `iot_device_channel` | `update` | `after` |
-| 10000063 | `iot_datapoint_publish_state` | `iot_datapoint` | `insert` | `after` (geplant, 6.5) |
-| 10000064 | `iot_datapoint_publish_state` | `iot_datapoint` | `update` | `after` (geplant, 6.5) |
-| 10000065 | `iot_datapoint_publish_state` | `iot_datapoint` | `delete` | `after` (geplant, 6.5) |
-| 10000066 | `iot_datapoint_set` | `iot_datapoint_set` | `execute` | `before` (geplant, 6.6) |
+| 10000063 | `iot_datapoint_publish_state` | `iot_datapoint` | `insert` | `after` (6.5, Sortierung 200) |
+| 10000064 | `iot_datapoint_publish_state` | `iot_datapoint` | `update` | `after` (6.5, Sortierung 200) |
+| 10000065 | `iot_datapoint_publish_state` | `iot_datapoint` | `delete` | `after` (6.5, Sortierung 200) |
+| 10000066 | `iot_datapoint_set` | `iot_datapoint_set` | `execute` | `before` (6.6) |
 
 ## 7. Metadaten in der restapi
 
 - `api_table`: `iot_datapoint` (10033, Beschreibungsfeld `name`), `iot_rule` (10034, Beschreibungsfeld `name`), `iot_datapoint_capability` (10035, ID-Typ `string`, Beschreibungsfeld `name`), alle mit Beschreibung für MCP und Agenten (`api_table.description`).
 - Feldinstanzen mit Lookups: `capability` → `iot_datapoint_capability`, `room_id` → `iot_room`, `device_id` → `iot_device`, `device_channel_id` → `iot_device_channel`, `sensor_id` → `iot_sensor`, `trigger_datapoint_id` und `action_datapoint_id` → `iot_datapoint`. `actual_value`, `actual_on`, `last_event`, `target_on`, `ack_state`, `ack_on`, `device_id` und `channel` mit `{"disabled": true}`.
 - `api_setting`: `iot.datapoint.pending_timeout_sec` = `30` (`INSERT IGNORE`, Lösung 10000).
+- Feld `action` („Sende-Aktion (iot_send_...)“) in `iot_datapoint`. Die Prüfung von Präfix und Herkunft macht `iot_datapoint_channel` (vor `insert`/`update`).
+- `api_mcp_tool`: `smarthome_set_datapoint` (Aktion `iot_datapoint_set`, `is_read_only=0`, `is_agent_default=0`, mit `output_schema`).
 - Views `default` für alle drei Tabellen. Liste der Datenpunkte mit Raum, Name, Sollwert, Istwert und Zeitpunkt. Auswahl-Ansicht 10045 für `iot_device_channel` (Gruppe Gerät, Text „Kanal n · Name“).
 - Navigation in App 10000: „Datenpunkte“, „Regeln“ und „Fähigkeiten“.
 - Rechte wie bei `iot_room`.
@@ -623,6 +625,9 @@ Nächste freie ID am 19.12.2026: 10000052.
 - Abläufe 5.3 bis 5.5 von Anfang bis Ende mit nachgespielten MQTT-Meldungen
 - `iot_rule_validate`: ungültige Aktion, gleicher Datenpunkt, falsche Fähigkeit
 - Bedingung: `=`, `!=`, `<`/`>` als Zahl, ohne Istwert oder abgeschaltet nicht erfüllt, Prüfung beim Speichern
+- Status-Push (6.5): Sollwert und `ack` landen im Zustand mit `retain`, Anlegen und Löschen (leere Nachricht), `nack` mehrerer Datenpunkte, Taster-Ereignis ohne `retain`
+- `iot_datapoint_set` (6.6): `ack=false` sendet, `ack=true` sendet nicht und startet Regeln, bestätigt ein `nack`, `toggle`, ohne Herkunft, Ablehnungen
+- Herkunft `action`: Aufruf und spätere Bestätigung, Bestätigung während des Sendens bleibt `ack`, Fehler der Aktion `nack`, Präfix und höchstens eine Herkunft beim Speichern
 
 Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
 
@@ -638,12 +643,12 @@ Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
 | 4 | ioBroker: `iob/#`, `iot_datapoint_iob`, `send` nach `iob/…/set` | offen |
 | – | Gerätekanal: `device_channel_id`, `iot_datapoint_channel`, `iot_device_channel_after_update`, Auswahl-Ansicht 10045 (4.1) | umgesetzt (21.12.2026) |
 | – | Bedingung an Regeln: `condition_datapoint_id`, `condition_operator`, `condition_value` (4.2, 6.3) | umgesetzt (21.12.2026) |
-| – | Status an ein Dashboard: `iot_datapoint_publish_state`, Topics `…/iot_datapoint/state/<id>` und `…/event/<id>` (6.5) | geplant |
-| – | MCP-Tool `smarthome_set_datapoint`, Aktion `iot_datapoint_set` (6.6), Herkunft `action` für eigene Plugins, `pending` vor dem Senden (4.1, 6.2) | geplant |
+| – | Status an ein Dashboard: `iot_datapoint_publish_state`, Topics `…/iot_datapoint/state/<id>` und `…/event/<id>` (6.5) | umgesetzt (22.12.2026) |
+| – | MCP-Tool `smarthome_set_datapoint`, Aktion `iot_datapoint_set` (6.6), Herkunft `action` für eigene Plugins, `pending` vor dem Senden (4.1, 6.2) | umgesetzt (22.12.2026) |
 
 - **Regeln:** `iot_datapoint_after_update` ruft `iot_rule_execute` mit `required=False` auf. Ist der Handler auf einer Instanz abgeschaltet, laufen keine Regeln, Schalten und `ack_state` funktionieren weiter.
 - **IDs für spätere Stufen:** Handler 10000057 (`iot_datapoint_iob`).
-- **Sollwert ohne Gerät:** `send` kennt in Stufe 1 nur Shelly-Kanäle. Ein Sollwert an einem Datenpunkt mit anderer Herkunft oder Fähigkeit ergibt `nack`. Geplant: Herkunft `action` für eigene Plugins (6.2), Bestätigung ohne Gerät über `iot_datapoint_set` mit `ack=true` (6.6).
+- **Sollwert ohne Gerät:** `send` kennt Shelly-Kanäle und die Herkunft `action` (eigene Plugins, 6.2). Ein Sollwert an einem Datenpunkt mit anderer oder ohne Herkunft oder mit anderer Fähigkeit ergibt `nack`. Ohne Gerät bestätigt `iot_datapoint_set` mit `ack=true` (6.6).
 
 ### 11.2 Ablauf
 
