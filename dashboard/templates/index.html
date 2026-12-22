@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#12181f">
+<title>Smarthome-Dashboard</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body data-layout="{{ layout|tojson|forceescape }}" data-stream="{{ url_for('stream') }}" data-set="{{ url_for('set_datapoint', datapoint_id=0) }}">
+<header>
+<h1>Zuhause</h1>
+<div class="connection" role="status"><span id="connection">Verbindung wird aufgebaut</span><span id="last"></span></div>
+</header>
+<section id="summary" class="panel summary" aria-label="Hausstatus"></section>
+<div id="floors" class="floors" role="group" aria-label="Etage"></div>
+<div class="columns">
+<main id="rooms"></main>
+<aside class="panel" aria-label="Rückmeldungen">
+<h2>Rückmeldungen</h2>
+<p class="muted">Befehle per REST, Antworten per MQTT</p>
+<div id="feed"></div>
+</aside>
+</div>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
