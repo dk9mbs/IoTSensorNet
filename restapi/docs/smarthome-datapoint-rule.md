@@ -449,6 +449,7 @@ Ein Plugin genügt: `iot_datapoint_after_update` (`iot_datapoint` / `update` / `
 | Shelly-Kanal | `<device_id>/rpc`: `{"id": …, "src": "iot_restapi/shelly/status", "method": "Switch.Set", "params": {"id": <channel>, "on": true/false}}` (wie `iot_action_shelly_mqtt`) |
 | ioBroker | `iob/<state-pfad>/set`: `true`/`false` |
 | Messwert | nichts, ein Sensor wird nicht geschaltet |
+| keine (Variable, geplant) | nichts: `switch` ohne `device_id`, `sensor_id` und `iob_state`. Statt zu senden schreibt das Plugin den Istwert gleich dem Sollwert, wie `smarthome_set_datapoint` mit `ack=true` (6.6). Das gilt für jeden Weg, der den Sollwert setzt: UI, Regel, REST, MCP-Tool. Danach wie bei einer Rückmeldung: `ack`, Regeln, Status-Push (entschieden 22.12.2026, 12, 5) |
 
 ### 6.3 Aktion `iot_rule_execute` (Regel-Engine)
 
@@ -631,11 +632,11 @@ Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
 | – | Gerätekanal: `device_channel_id`, `iot_datapoint_channel`, `iot_device_channel_after_update`, Auswahl-Ansicht 10045 (4.1) | umgesetzt (21.12.2026) |
 | – | Bedingung an Regeln: `condition_datapoint_id`, `condition_operator`, `condition_value` (4.2, 6.3) | umgesetzt (21.12.2026) |
 | – | Status an ein Dashboard: `iot_datapoint_publish_state`, Topics `…/iot_datapoint/state/<id>` und `…/event/<id>` (6.5) | geplant |
-| – | MCP-Tool `smarthome_set_datapoint`, Aktion `iot_datapoint_set` (6.6) | geplant |
+| – | MCP-Tool `smarthome_set_datapoint`, Aktion `iot_datapoint_set` (6.6), Variable = `switch` ohne Herkunft (6.2) | geplant |
 
 - **Regeln:** `iot_datapoint_after_update` ruft `iot_rule_execute` mit `required=False` auf. Ist der Handler auf einer Instanz abgeschaltet, laufen keine Regeln, Schalten und `ack_state` funktionieren weiter.
 - **IDs für spätere Stufen:** Handler 10000057 (`iot_datapoint_iob`).
-- **Sollwert ohne Gerät:** `send` kennt in Stufe 1 nur Shelly-Kanäle. Ein Sollwert an einem Datenpunkt mit anderer Herkunft oder Fähigkeit ergibt `nack`.
+- **Sollwert ohne Gerät:** `send` kennt in Stufe 1 nur Shelly-Kanäle. Ein Sollwert an einem Datenpunkt mit anderer Herkunft oder Fähigkeit ergibt `nack`. Geplant: ein `switch` ganz ohne Herkunft ist eine Variable und bestätigt sofort (6.2, 6.6).
 
 ### 11.2 Ablauf
 
@@ -656,7 +657,7 @@ Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
 | 2 | Broker | **Entschieden (19.12.2026):** eigener Mosquitto als Profil `smarthome`, daneben `relay` für das MQTT-Relay; die alten Shelly- und dk9mbs-Plugins schaltet das `install.sql` ab (2) |
 | 3 | Bewegungsmelder | **Vorläufig (19.12.2026):** Messwert `1`/`0` über `iot_sensor`, Fähigkeit `motion` erst bei Bedarf (4.1) |
 | 4 | `dimmer`, `color`, `cover` | **Entschieden (19.12.2026):** im Datenmodell vorgesehen, nicht in dieser Stufe umgesetzt (4.1) |
-| 5 | Datenpunkt ohne Herkunft (Variable): Heute wird ein Sollwert ohne Gerät zu `nack` (11.1). Soll sich ein `switch` ohne Herkunft immer wie `ack=true` verhalten (6.6), also auch beim Schalten über UI und Regeln? | **Offen** |
+| 5 | Datenpunkt ohne Herkunft (Variable) | **Entschieden (22.12.2026):** Ein `switch` ohne Herkunft verhält sich bei jedem Setzen des Sollwerts (UI, Regel, REST, MCP-Tool) wie `ack=true` (6.6): Istwert = Sollwert, `ack`, Regeln. Heute wird er `nack` (11.1), Umsetzung geplant mit 6.6 |
 
 ## 13. Folgethemen
 
