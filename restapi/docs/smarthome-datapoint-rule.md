@@ -144,6 +144,7 @@ Die Basis meldet jeden Rauchmelder (Modell XS01-M, im Haus 12 Stück) mit fünf 
 | `device_channel_id` | int | nein | Herkunft Shelly: → `iot_device_channel.id`. Setzt `device_id` und `channel` (siehe unten) |
 | `sensor_id` | varchar(250) | nein | Herkunft Messwert: → `iot_sensor.id` |
 | `iob_state` | varchar(250) | nein | Herkunft ioBroker: State-ID, z. B. `govee.0.H6159_A1B2.power` |
+| `action` | varchar(100) | nein | Herkunft eigenes Plugin (geplant): Aktion, die `send` aufruft, Name mit Präfix `iot_send_` (6.2) |
 | `target_value` | varchar(50) | nein | Sollwert, schreibt nur die restapi |
 | `target_on` | datetime | nein | Zeitpunkt des Sollwerts |
 | `actual_value` | varchar(50) | nein | Istwert, schreibt nur das Gerät (über Plugins, 6) |
@@ -153,7 +154,7 @@ Die Basis meldet jeden Rauchmelder (Modell XS01-M, im Haus 12 Stück) mit fünf 
 | `ack_on` | datetime | nein | seit wann `ack_state` gilt |
 | `is_enabled` | smallint | ja, Default -1 | `0`: Datenpunkt wird nicht aktualisiert und löst nichts aus |
 
-**Herkunft:** Genau eine Herkunft ist gefüllt: `device_id` + `channel`, `sensor_id` oder `iob_state`. Ein Gerätetausch ändert nur die Herkunft, Regeln und UI bleiben gleich. Eine Herkunft darf nur einem Datenpunkt zugeordnet sein (eindeutiger Schlüssel je Herkunft). Ausnahme Shelly: Ein Kanal kann einen Taster (Eingang `<n>`) und einen Schalter (`switch:<n>`) mit derselben Nummer tragen, z. B. ein Plus 1PM mit Wandschalter im Modus „detached“. Der Schlüssel ist deshalb `device_id` + `channel` + `capability`: Ereignisse gehen an den Datenpunkt mit Fähigkeit `button`, Statuswerte an den anderen.
+**Herkunft:** Höchstens eine Herkunft ist gefüllt: `device_id` + `channel`, `sensor_id`, `iob_state` oder `action` (geplant). Ein Datenpunkt ohne Herkunft lässt sich speichern: Sein Sollwert wird nicht gesendet (`nack`), bestätigt wird er nur über `iot_datapoint_set` mit `ack=true` (6.6), z. B. als Variable. Ein Gerätetausch ändert nur die Herkunft, Regeln und UI bleiben gleich. Eine Herkunft darf nur einem Datenpunkt zugeordnet sein (eindeutiger Schlüssel je Herkunft). Ausnahme Shelly: Ein Kanal kann einen Taster (Eingang `<n>`) und einen Schalter (`switch:<n>`) mit derselben Nummer tragen, z. B. ein Plus 1PM mit Wandschalter im Modus „detached“. Der Schlüssel ist deshalb `device_id` + `channel` + `capability`: Ereignisse gehen an den Datenpunkt mit Fähigkeit `button`, Statuswerte an den anderen.
 
 **Gerätekanal statt Eingabe** (21.12.2026): Im Formular wählt man den Shelly-Kanal aus `iot_device_channel` (`device_channel_id`), statt Gerät und Kanalnummer einzutippen. Die Liste zeigt die Kanäle nach Gerät gruppiert, z. B. „Flur EG II“ → „Kanal 2 · Stufenbeleuchtung Treppenhaus (unten)“ (Auswahl-Ansicht 10045, restapi ab der `SELECTVIEW`-Auswahlliste). Das Plugin `iot_datapoint_channel` (vor `insert`/`update`) kopiert `device_id` und `channel` des Kanals in den Datenpunkt. Die Herkunft bleibt damit `device_id` + `channel` + `capability`: Shelly-Plugin, Senden und eindeutiger Schlüssel ändern sich nicht. `device_id` und `channel` sind im Formular nur noch lesbar.
 
@@ -183,7 +184,7 @@ Die Basis meldet jeden Rauchmelder (Modell XS01-M, im Haus 12 Stück) mit fünf 
 
 Sie stehen in `iot_datapoint_capability` mit `is_enabled=0` (4.3). In dieser Stufe lehnt `iot_rule_validate` sie als `action_datapoint` ab, und `send` kennt nur `switch`.
 
-**Schreibrechte:** `target_value` schreibt die restapi (Regeln, UI, MCP mit `update_record`). `actual_value`, `actual_on` und `last_event` schreiben nur die Plugins aus 6.1, `ack_state` und `ack_on` nur die Plugins aus 6.2 und 6.4. Im Formular sind sie `disabled`.
+**Schreibrechte:** `target_value` schreibt die restapi (Regeln, UI, MCP mit `update_record` oder `smarthome_set_datapoint`). `actual_value`, `actual_on` und `last_event` schreiben nur die Plugins aus 6.1 und `iot_datapoint_set` mit `ack=true` (6.6, geplant), `ack_state` und `ack_on` nur die Plugins aus 6.2 und 6.4. Im Formular sind sie `disabled`.
 
 Beispiele:
 
@@ -288,7 +289,7 @@ Startwerte (`INSERT IGNORE`):
 | Feld | Wer schreibt | Folge |
 |---|---|---|
 | Sollwert | nur die restapi | das Plugin am Sollwert schickt den Befehl ans Gerät |
-| Istwert | nur das Gerät (über Plugins), oder `smarthome_set_datapoint` mit `ack=true` an seiner Stelle (6.6, geplant) | Sollwert wird angeglichen, Regeln werden geprüft |
+| Istwert | nur das Gerät (über Plugins), oder `iot_datapoint_set` mit `ack=true` als Rückmeldung, z. B. von einem eigenen Plugin (6.6, geplant) | Sollwert wird angeglichen, Regeln werden geprüft |
 
 **Ein Schaltbefehl wird nur gesendet, wenn sich der Sollwert ändert und vom Istwert abweicht.** Nichts anderes sendet etwas.
 
@@ -439,6 +440,7 @@ Ein Plugin genügt: `iot_datapoint_after_update` (`iot_datapoint` / `update` / `
 - **Sollwert:** Verglichen wird mit dem gespeicherten Istwert, nicht mit dem alten Sollwert. Das braucht kein `old_value` und klappt deshalb auch, wenn ein Update mehrere Datenpunkte ändert (dann je Datenpunkt aus `affected_record_ids`).
 - **`ack_state` schreiben:** Das Plugin schreibt `ack_state` und `ack_on` ohne `target_value`, `actual_value` und `last_event`. Dieses Update löst deshalb nichts weiter aus.
 - **Istwert:** Den schreibt nur `set_actual`, immer für einen Datenpunkt. Ändert ein Update trotzdem mehrere Datenpunkte, ist `old_value` `None`, und das Plugin löst keine Regel aus.
+- **`pending` vor dem Senden** (geplant mit der Aktion): Das Plugin schreibt `pending` vor `send`, nicht danach. Bestätigt eine Aktion noch während `send` (`iot_datapoint_set` mit `ack=true`), bliebe sonst ein später geschriebenes `pending` stehen. Schlägt `send` fehl, folgt `nack`.
 
 `iot_datapoint_after_update` hat `raise_exception: False`: Ein Fehler in einer Regel oder beim Senden wird protokolliert, der Istwert bleibt geschrieben.
 
@@ -449,7 +451,8 @@ Ein Plugin genügt: `iot_datapoint_after_update` (`iot_datapoint` / `update` / `
 | Shelly-Kanal | `<device_id>/rpc`: `{"id": …, "src": "iot_restapi/shelly/status", "method": "Switch.Set", "params": {"id": <channel>, "on": true/false}}` (wie `iot_action_shelly_mqtt`) |
 | ioBroker | `iob/<state-pfad>/set`: `true`/`false` |
 | Messwert | nichts, ein Sensor wird nicht geschaltet |
-| keine (Variable, geplant) | nichts: `switch` ohne `device_id`, `sensor_id` und `iob_state`. Statt zu senden schreibt das Plugin den Istwert gleich dem Sollwert, wie `smarthome_set_datapoint` mit `ack=true` (6.6). Das gilt für jeden Weg, der den Sollwert setzt: UI, Regel, REST, MCP-Tool. Danach wie bei einer Rückmeldung: `ack`, Regeln, Status-Push (entschieden 22.12.2026, 12, 5) |
+| Aktion (geplant) | kein MQTT: `api.action.call(<action>, {"datapoint_id": …, "value": "on"/"off"})`. Das eigene Plugin schaltet das Gerät und meldet die Rückmeldung mit `api.action.call('iot_datapoint_set', {"datapoint_id": …, "value": …, "ack": true})` (6.6). Sofort oder später, ohne Rückmeldung wird es nach der Wartezeit `nack` wie bei einem Shelly. Nur Aktionen mit Präfix `iot_send_`, geprüft beim Speichern und vor dem Aufruf. Fehler der Aktion oder nicht registrierte Aktion: `nack`, Fehler ins Log (entschieden 22.12.2026) |
+| keine | nichts, `nack` wie heute. Bestätigt wird nur über `iot_datapoint_set` mit `ack=true` |
 
 ### 6.3 Aktion `iot_rule_execute` (Regel-Engine)
 
@@ -526,7 +529,11 @@ Mit `update_record` kann ein Modell `target_value` zwar ändern, erkennt aber ni
 
 **`ack=false`: schalten.** Setzt den Sollwert. Danach der bekannte Ablauf (5.4): Befehl an das Gerät, `pending`, `ack` oder `nack`, Regeln mit der Rückmeldung. Das Tool wartet nicht auf die Bestätigung (entschieden 22.12.2026) und antwortet meist mit `pending`.
 
-**`ack=true`: wie ein Gerät mit sofortiger Rückmeldung.** Sollwert und Istwert werden in einem Update auf `value` gesetzt, `ack_state` auf `ack`. Es wird nichts gesendet (Soll = Ist), es gibt kein `pending`. Sonst läuft alles wie bei einer echten Rückmeldung: Ändert sich der Istwert, startet `iot_rule_execute`, Bedingungen anderer Regeln sehen ihn sofort, der Status-Push (6.5) sendet ihn. Gleicher Wert: nichts passiert. So lässt sich ein Datenpunkt als Variable nutzen, z. B. „Automatik Garten“ als Bedingung von Regeln (`condition_datapoint_id`, Wert `on`). `toggle` geht auch hier, berechnet aus dem Istwert.
+**`ack=true`: Rückmeldung.** Sollwert und Istwert werden in einem Update auf `value` gesetzt, `ack_state` auf `ack`. Es wird nichts gesendet (Soll = Ist), es gibt kein `pending`. Sonst läuft alles wie bei einer echten Rückmeldung: Ändert sich der Istwert, startet `iot_rule_execute`, Bedingungen anderer Regeln sehen ihn sofort, der Status-Push (6.5) sendet ihn. Gleicher Wert: nichts passiert. `toggle` geht auch hier, berechnet aus dem Istwert. Wofür:
+
+- **Eigenes Plugin** (Herkunft `action`, 6.2): meldet so die Rückmeldung seines Geräts, `pending` wird `ack`.
+- **Variable:** ein Datenpunkt ohne Herkunft, gesetzt immer mit `ack=true`, z. B. „Automatik Garten“ als Bedingung von Regeln (`condition_datapoint_id`, Wert `on`). Ohne Herkunft ist ein Datenpunkt nicht von selbst eine Variable: `ack=false`, UI und Regeln ergeben `nack`.
+- **Korrektur:** der Nutzer sagt, das Gerät steht schon so.
 
 **Ausgabe** (`output_schema`):
 
@@ -537,7 +544,7 @@ Mit `update_record` kann ein Modell `target_value` zwar ändern, erkennt aber ni
 
 **Beschreibung für das Modell** (`api_mcp_tool.description`, Entwurf):
 
-> Schaltet ein echtes Gerät im Haus (Lampe, Steckdose, Relais) über seinen Datenpunkt ein oder aus, value on, off oder toggle. Mit ack=false wird ein Befehl an das Gerät gesendet; ack_state ist danach meist "pending", die Bestätigung des Geräts kommt nach wenigen Sekunden (get_record auf iot_datapoint, ack_state "ack" oder "nack"). Mit ack=true wird nichts gesendet: Soll- und Istwert werden sofort auf value gesetzt und als bestätigt markiert, Regeln laufen wie bei einer Rückmeldung des Geräts. ack=true für Datenpunkte, die als Variable dienen, oder wenn der Nutzer sagt, dass das Gerät schon so steht. Datenpunkte mit query_records auf iot_datapoint (capability = switch) suchen.
+> Schaltet ein echtes Gerät im Haus (Lampe, Steckdose, Relais) über seinen Datenpunkt ein oder aus, value on, off oder toggle. Zum Schalten immer ack=false: dann wird ein Befehl an das Gerät gesendet; ack_state ist danach meist "pending", die Bestätigung des Geräts kommt nach wenigen Sekunden (get_record auf iot_datapoint, ack_state "ack" oder "nack"). ack=true schaltet NICHTS: Soll- und Istwert werden nur in der Datenbank auf value gesetzt und als bestätigt markiert, Regeln laufen wie bei einer Rückmeldung. ack=true nur für Datenpunkte ohne Gerät (Variablen, device_id, sensor_id, iob_state und action leer) oder wenn der Nutzer ausdrücklich sagt, dass das Gerät schon so steht. Datenpunkte mit query_records auf iot_datapoint (capability = switch) suchen.
 
 **Umsetzung:**
 
@@ -632,11 +639,11 @@ Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
 | – | Gerätekanal: `device_channel_id`, `iot_datapoint_channel`, `iot_device_channel_after_update`, Auswahl-Ansicht 10045 (4.1) | umgesetzt (21.12.2026) |
 | – | Bedingung an Regeln: `condition_datapoint_id`, `condition_operator`, `condition_value` (4.2, 6.3) | umgesetzt (21.12.2026) |
 | – | Status an ein Dashboard: `iot_datapoint_publish_state`, Topics `…/iot_datapoint/state/<id>` und `…/event/<id>` (6.5) | geplant |
-| – | MCP-Tool `smarthome_set_datapoint`, Aktion `iot_datapoint_set` (6.6), Variable = `switch` ohne Herkunft (6.2) | geplant |
+| – | MCP-Tool `smarthome_set_datapoint`, Aktion `iot_datapoint_set` (6.6), Herkunft `action` für eigene Plugins, `pending` vor dem Senden (4.1, 6.2) | geplant |
 
 - **Regeln:** `iot_datapoint_after_update` ruft `iot_rule_execute` mit `required=False` auf. Ist der Handler auf einer Instanz abgeschaltet, laufen keine Regeln, Schalten und `ack_state` funktionieren weiter.
 - **IDs für spätere Stufen:** Handler 10000057 (`iot_datapoint_iob`).
-- **Sollwert ohne Gerät:** `send` kennt in Stufe 1 nur Shelly-Kanäle. Ein Sollwert an einem Datenpunkt mit anderer Herkunft oder Fähigkeit ergibt `nack`. Geplant: ein `switch` ganz ohne Herkunft ist eine Variable und bestätigt sofort (6.2, 6.6).
+- **Sollwert ohne Gerät:** `send` kennt in Stufe 1 nur Shelly-Kanäle. Ein Sollwert an einem Datenpunkt mit anderer Herkunft oder Fähigkeit ergibt `nack`. Geplant: Herkunft `action` für eigene Plugins (6.2), Bestätigung ohne Gerät über `iot_datapoint_set` mit `ack=true` (6.6).
 
 ### 11.2 Ablauf
 
@@ -657,7 +664,7 @@ Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
 | 2 | Broker | **Entschieden (19.12.2026):** eigener Mosquitto als Profil `smarthome`, daneben `relay` für das MQTT-Relay; die alten Shelly- und dk9mbs-Plugins schaltet das `install.sql` ab (2) |
 | 3 | Bewegungsmelder | **Vorläufig (19.12.2026):** Messwert `1`/`0` über `iot_sensor`, Fähigkeit `motion` erst bei Bedarf (4.1) |
 | 4 | `dimmer`, `color`, `cover` | **Entschieden (19.12.2026):** im Datenmodell vorgesehen, nicht in dieser Stufe umgesetzt (4.1) |
-| 5 | Datenpunkt ohne Herkunft (Variable) | **Entschieden (22.12.2026):** Ein `switch` ohne Herkunft verhält sich bei jedem Setzen des Sollwerts (UI, Regel, REST, MCP-Tool) wie `ack=true` (6.6): Istwert = Sollwert, `ack`, Regeln. Heute wird er `nack` (11.1), Umsetzung geplant mit 6.6 |
+| 5 | Datenpunkt ohne Herkunft, fremde Geräte | **Entschieden (22.12.2026):** Ein Datenpunkt ohne Herkunft ist nicht von selbst eine Variable (ersetzt die Entscheidung vom selben Tag): Ohne Herkunft wird nichts gesendet (`nack`), bestätigt wird über `iot_datapoint_set` mit `ack=true`. Fremde Geräte bindet ein eigenes Plugin an, das im Feld `action` steht (Präfix `iot_send_`) und seine Rückmeldung ebenfalls mit `ack=true` meldet (4.1, 6.2, 6.6) |
 
 ## 13. Folgethemen
 
