@@ -288,7 +288,7 @@ Startwerte (`INSERT IGNORE`):
 | Feld | Wer schreibt | Folge |
 |---|---|---|
 | Sollwert | nur die restapi | das Plugin am Sollwert schickt den Befehl ans Gerät |
-| Istwert | nur das Gerät (über Plugins) | Sollwert wird angeglichen, Regeln werden geprüft |
+| Istwert | nur das Gerät (über Plugins), oder `smarthome_set_datapoint` mit `ack=true` an seiner Stelle (6.6, geplant) | Sollwert wird angeglichen, Regeln werden geprüft |
 
 **Ein Schaltbefehl wird nur gesendet, wenn sich der Sollwert ändert und vom Istwert abweicht.** Nichts anderes sendet etwas.
 
@@ -511,7 +511,43 @@ restapi/<instance>/solution/iot/event/iot_datapoint/event/<id>
 
 **Nicht Teil davon:** eigener WebSocket- oder SSE-Endpunkt in der restapi, Verläufe von Messwerten (dafür gibt es die REST-API von `iot_sensor_data`). Der Broker braucht für ein Dashboard im Browser einen WebSocket-Listener und einen Benutzer, der die Topics nur lesen darf. Das richtet der Betreiber ein.
 
-### 6.6 Registrierung (`api_event_handler`)
+### 6.6 MCP-Tool `smarthome_set_datapoint` (geplant)
+
+Mit `update_record` kann ein Modell `target_value` zwar ändern, erkennt aber nicht, dass damit ein Gerät geschaltet wird. Ein eigenes Tool beschreibt genau das und kann nur das.
+
+**Eingabe** (`input_schema`):
+
+| Parameter | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `datapoint_id` | integer | ja | Datenpunkt mit der Fähigkeit `switch` |
+| `value` | `on`, `off`, `toggle` | ja | `toggle` wird aus dem Istwert berechnet wie bei Regeln (5.2, 3) |
+| `ack` | boolean | nein, Vorgabe `false` | siehe unten |
+
+**`ack=false`: schalten.** Setzt den Sollwert. Danach der bekannte Ablauf (5.4): Befehl an das Gerät, `pending`, `ack` oder `nack`, Regeln mit der Rückmeldung. Das Tool wartet nicht auf die Bestätigung (entschieden 22.12.2026) und antwortet meist mit `pending`.
+
+**`ack=true`: wie ein Gerät mit sofortiger Rückmeldung.** Sollwert und Istwert werden in einem Update auf `value` gesetzt, `ack_state` auf `ack`. Es wird nichts gesendet (Soll = Ist), es gibt kein `pending`. Sonst läuft alles wie bei einer echten Rückmeldung: Ändert sich der Istwert, startet `iot_rule_execute`, Bedingungen anderer Regeln sehen ihn sofort, der Status-Push (6.5) sendet ihn. Gleicher Wert: nichts passiert. So lässt sich ein Datenpunkt als Variable nutzen, z. B. „Automatik Garten“ als Bedingung von Regeln (`condition_datapoint_id`, Wert `on`). `toggle` geht auch hier, berechnet aus dem Istwert.
+
+**Ausgabe** (`output_schema`):
+
+```json
+{"datapoint_id": 63, "name": "Strahler Hof", "target_value": "on",
+ "actual_value": "off", "ack_state": "pending", "sent": true}
+```
+
+**Beschreibung für das Modell** (`api_mcp_tool.description`, Entwurf):
+
+> Schaltet ein echtes Gerät im Haus (Lampe, Steckdose, Relais) über seinen Datenpunkt ein oder aus, value on, off oder toggle. Mit ack=false wird ein Befehl an das Gerät gesendet; ack_state ist danach meist "pending", die Bestätigung des Geräts kommt nach wenigen Sekunden (get_record auf iot_datapoint, ack_state "ack" oder "nack"). Mit ack=true wird nichts gesendet: Soll- und Istwert werden sofort auf value gesetzt und als bestätigt markiert, Regeln laufen wie bei einer Rückmeldung des Geräts. ack=true für Datenpunkte, die als Variable dienen, oder wenn der Nutzer sagt, dass das Gerät schon so steht. Datenpunkte mit query_records auf iot_datapoint (capability = switch) suchen.
+
+**Umsetzung:**
+
+- Aktion `iot_datapoint_set` (Plugin in IoTSensorNet, synchron, `before`) und eine Zeile in `api_mcp_tool` (`name=smarthome_set_datapoint`, `action=iot_datapoint_set`, `is_read_only=0`). `mcpservice.py` ändert sich nicht.
+- Prüfungen: Datenpunkt vorhanden und aktiv (`NotFound`), Fähigkeit `switch`, `value` zulässig (`BadRequest`). Die Meldungen gehen an das Modell zurück.
+- `ack=false` über `set_target`, `ack=true` über ein Update von `target_value`, `actual_value`, `actual_on` in einem Schritt. Den Rest erledigt `iot_datapoint_after_update` (6.2) wie bisher: Istwert geändert → Sollwert gleich, `ack`, Regeln.
+- Rechte: geschrieben wird mit den Rechten des Aufrufers, nicht als `system`. Die Gruppe des MCP-Benutzers braucht das Änderungsrecht auf `iot_datapoint`.
+- Der MCP-Server zeigt Tools mit `is_read_only=0` nur mit `DK9MBS_READ_ONLY=0`.
+- KI-Agenten: nicht `is_agent_default`, nur zugewiesen und mit `allow_write`.
+
+### 6.7 Registrierung (`api_event_handler`)
 
 Nächste freie ID am 19.12.2026: 10000052.
 
@@ -531,6 +567,7 @@ Nächste freie ID am 19.12.2026: 10000052.
 | 10000063 | `iot_datapoint_publish_state` | `iot_datapoint` | `insert` | `after` (geplant, 6.5) |
 | 10000064 | `iot_datapoint_publish_state` | `iot_datapoint` | `update` | `after` (geplant, 6.5) |
 | 10000065 | `iot_datapoint_publish_state` | `iot_datapoint` | `delete` | `after` (geplant, 6.5) |
+| 10000066 | `iot_datapoint_set` | `iot_datapoint_set` | `execute` | `before` (geplant, 6.6) |
 
 ## 7. Metadaten in der restapi
 
@@ -594,6 +631,7 @@ Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
 | – | Gerätekanal: `device_channel_id`, `iot_datapoint_channel`, `iot_device_channel_after_update`, Auswahl-Ansicht 10045 (4.1) | umgesetzt (21.12.2026) |
 | – | Bedingung an Regeln: `condition_datapoint_id`, `condition_operator`, `condition_value` (4.2, 6.3) | umgesetzt (21.12.2026) |
 | – | Status an ein Dashboard: `iot_datapoint_publish_state`, Topics `…/iot_datapoint/state/<id>` und `…/event/<id>` (6.5) | geplant |
+| – | MCP-Tool `smarthome_set_datapoint`, Aktion `iot_datapoint_set` (6.6) | geplant |
 
 - **Regeln:** `iot_datapoint_after_update` ruft `iot_rule_execute` mit `required=False` auf. Ist der Handler auf einer Instanz abgeschaltet, laufen keine Regeln, Schalten und `ack_state` funktionieren weiter.
 - **IDs für spätere Stufen:** Handler 10000057 (`iot_datapoint_iob`).
@@ -618,6 +656,7 @@ Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
 | 2 | Broker | **Entschieden (19.12.2026):** eigener Mosquitto als Profil `smarthome`, daneben `relay` für das MQTT-Relay; die alten Shelly- und dk9mbs-Plugins schaltet das `install.sql` ab (2) |
 | 3 | Bewegungsmelder | **Vorläufig (19.12.2026):** Messwert `1`/`0` über `iot_sensor`, Fähigkeit `motion` erst bei Bedarf (4.1) |
 | 4 | `dimmer`, `color`, `cover` | **Entschieden (19.12.2026):** im Datenmodell vorgesehen, nicht in dieser Stufe umgesetzt (4.1) |
+| 5 | Datenpunkt ohne Herkunft (Variable): Heute wird ein Sollwert ohne Gerät zu `nack` (11.1). Soll sich ein `switch` ohne Herkunft immer wie `ack=true` verhalten (6.6), also auch beim Schalten über UI und Regeln? | **Offen** |
 
 ## 13. Folgethemen
 
