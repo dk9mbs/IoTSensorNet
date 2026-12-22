@@ -473,7 +473,45 @@ Die Engine schreibt nur Sollwerte. Gesendet wird über das Plugin am Sollwert (6
 
 Nicht neu senden, keine Regel, kein Alarm (4.4).
 
-### 6.5 Registrierung (`api_event_handler`)
+### 6.5 Status an ein Dashboard `iot_datapoint_publish_state` (geplant)
+
+Ein externes Dashboard zeigt Sollwert, Istwert und `ack_state` jedes Datenpunkts sofort an und schaltet über die REST-API. Die Logik bleibt in IoTSensorNet, das Dashboard zeigt an und schickt Sollwerte.
+
+**Zustand**, mit `retain`, ein Topic je Datenpunkt, aufgebaut wie die Pushes von `iot_sensor_data` (`api_mqtt_endpoint`, Handler 10000015):
+
+```
+restapi/<instance>/solution/iot/event/iot_datapoint/state/<id>
+```
+
+```json
+{"id": 63, "name": "Strahler Hof", "capability": "switch", "room": "Garten",
+ "target_value": "off", "actual_value": "off", "actual_on": "2026-12-21T22:22:20",
+ "ack_state": "ack", "ack_on": "2026-12-21T22:23:00", "is_enabled": true}
+```
+
+- Immer der vollständige Zustand, nicht nur die geänderten Felder. Durch `retain` hat ein Dashboard beim Verbinden sofort alle Zustände (`…/iot_datapoint/state/+`), ein erneutes Senden aller Zustände ist nicht vorgesehen.
+- Gesendet wird, wenn sich `name`, `room_id`, `target_value`, `actual_value`, `ack_state` oder `is_enabled` ändert, auch beim `nack` aus `iot_datapoint_pending_timeout` (6.4), das mehrere Datensätze auf einmal ändert.
+- Gelöschter Datenpunkt: leere Nachricht mit `retain`, das Topic verschwindet.
+
+**Ereignisse von Tastern**, ohne `retain`, damit ein Dashboard nach dem Verbinden kein altes Ereignis als neu sieht. `last_event` steht deshalb nicht im Zustand:
+
+```
+restapi/<instance>/solution/iot/event/iot_datapoint/event/<id>
+{"id": 1, "name": "Taster 1 Büro", "event": "single_push", "on": "2026-12-21T22:30:01"}
+```
+
+**Umsetzung:**
+
+- Eigenes Plugin statt `api_mqtt_endpoint`: dieses sendet nur die geänderten Felder, und bei einem Update mehrerer Datensätze fehlt die ID.
+- `after` an `iot_datapoint` `insert`, `update` und `delete`, für jeden betroffenen Datensatz, liest ihn neu.
+- `<instance>` aus `api.instance_id`. Broker: Profil `default`, wie die übrigen Pushes von IoTSensorNet, nicht `smarthome` (entschieden 22.12.2026).
+- Fehler beim Senden nur im Log, Schalten und `ack_state` laufen weiter (`raise_exception: False`).
+
+**Schalten:** `PUT /api/v1.0/data/iot_datapoint/<id>` mit `{"target_value": "on"}` bzw. `"off"`, als eigener Dashboard-Benutzer, dessen Gruppe `iot_datapoint` lesen und ändern darf. Danach der bekannte Ablauf (5.4): senden, `pending`, `ack` oder `nack`, jeder Schritt kommt über das Zustands-Topic zurück. `toggle` entscheidet das Dashboard anhand des angezeigten Istwerts. Schaltbefehle über MQTT sind nicht vorgesehen, dort gibt es keine Benutzerrechte.
+
+**Nicht Teil davon:** eigener WebSocket- oder SSE-Endpunkt in der restapi, Verläufe von Messwerten (dafür gibt es die REST-API von `iot_sensor_data`). Der Broker braucht für ein Dashboard im Browser einen WebSocket-Listener und einen Benutzer, der die Topics nur lesen darf. Das richtet der Betreiber ein.
+
+### 6.6 Registrierung (`api_event_handler`)
 
 Nächste freie ID am 19.12.2026: 10000052.
 
@@ -490,6 +528,9 @@ Nächste freie ID am 19.12.2026: 10000052.
 | 10000060 | `iot_datapoint_channel` | `iot_datapoint` | `insert` | `before` |
 | 10000061 | `iot_datapoint_channel` | `iot_datapoint` | `update` | `before` |
 | 10000062 | `iot_device_channel_after_update` | `iot_device_channel` | `update` | `after` |
+| 10000063 | `iot_datapoint_publish_state` | `iot_datapoint` | `insert` | `after` (geplant, 6.5) |
+| 10000064 | `iot_datapoint_publish_state` | `iot_datapoint` | `update` | `after` (geplant, 6.5) |
+| 10000065 | `iot_datapoint_publish_state` | `iot_datapoint` | `delete` | `after` (geplant, 6.5) |
 
 ## 7. Metadaten in der restapi
 
@@ -552,6 +593,7 @@ Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
 | 4 | ioBroker: `iob/#`, `iot_datapoint_iob`, `send` nach `iob/…/set` | offen |
 | – | Gerätekanal: `device_channel_id`, `iot_datapoint_channel`, `iot_device_channel_after_update`, Auswahl-Ansicht 10045 (4.1) | umgesetzt (21.12.2026) |
 | – | Bedingung an Regeln: `condition_datapoint_id`, `condition_operator`, `condition_value` (4.2, 6.3) | umgesetzt (21.12.2026) |
+| – | Status an ein Dashboard: `iot_datapoint_publish_state`, Topics `…/iot_datapoint/state/<id>` und `…/event/<id>` (6.5) | geplant |
 
 - **Regeln:** `iot_datapoint_after_update` ruft `iot_rule_execute` mit `required=False` auf. Ist der Handler auf einer Instanz abgeschaltet, laufen keine Regeln, Schalten und `ack_state` funktionieren weiter.
 - **IDs für spätere Stufen:** Handler 10000057 (`iot_datapoint_iob`).
