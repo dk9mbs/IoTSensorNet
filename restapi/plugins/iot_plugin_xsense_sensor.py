@@ -10,7 +10,10 @@
 # state message created before its config (placeholder = id). New sensors
 # keep at most one value per hour in iot_sensor_data (iot_sensor_throttle)
 # and are watched: warning after 2 hours without a message (watchdog agent
-# of IoT-Dashboard, watchdog_warning_sec and notify).
+# of IoT-Dashboard, watchdog_warning_sec and notify). min_value and max_value
+# are the normal value (1 for <id>_online, 0 for all others), so the
+# current status of IoT-Dashboard warns only on a deviation (offline,
+# smoke, fault, battery, end of life).
 #
 
 import iot_lib_datapoint as datapoints
@@ -76,6 +79,10 @@ def _read_sensor(api, sensor_id):
         return None
     return rs.get_result()
 
+# value of a detector without problem: online 1, everything else 0
+def _normal_value(sensor_id):
+    return 1 if str(sensor_id).endswith("_online") else 0
+
 def _ensure_sensor(api, sensor_id, description):
     sensor=_read_sensor(api, sensor_id)
     if sensor==None:
@@ -87,6 +94,8 @@ def _ensure_sensor(api, sensor_id, description):
                 <field name="alias" value="{api.db.escape(sensor_id)}"/>
                 <field name="description" value="{api.db.escape(description[:250])}"/>
                 <field name="unit" value="status"/>
+                <field name="min_value" value="{_normal_value(sensor_id)}"/>
+                <field name="max_value" value="{_normal_value(sensor_id)}"/>
                 <field name="store_max_interval_sec" value="{STORE_MAX_INTERVAL_SEC}"/>
                 <field name="watchdog_warning_sec" value="{WATCHDOG_WARNING_SEC}"/>
                 <field name="notify" value="-1"/>
