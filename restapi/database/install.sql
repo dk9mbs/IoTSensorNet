@@ -1225,7 +1225,9 @@ INSERT IGNORE INTO api_group_permission (group_id,table_id,mode_create,mode_read
     (10000,10032,0,-1,0,10000);
 INSERT IGNORE INTO api_group_permission (group_id,table_id,mode_create,mode_read,mode_update,solution_id)
     VALUES
-    (10000,10033,0,-1,0,10000);
+    (10000,10033,0,-1,-1,10000);
+/* existing installations: IoTSrv switches datapoints from a dashboard (target_value, iot_datapoint_set) */
+UPDATE api_group_permission SET mode_update=-1 WHERE group_id=10000 AND table_id=10033;
 INSERT IGNORE INTO api_group_permission (group_id,table_id,mode_create,mode_read,mode_update,solution_id)
     VALUES
     (10000,10035,0,-1,0,10000);

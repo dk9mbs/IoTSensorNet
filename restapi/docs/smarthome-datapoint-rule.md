@@ -511,7 +511,7 @@ restapi/<instance>/solution/iot/event/iot_datapoint/event/<id>
 - `<instance>` aus `api.instance_id`. Broker: Profil `default`, wie die übrigen Pushes von IoTSensorNet, nicht `smarthome` (entschieden 22.12.2026).
 - Fehler beim Senden nur im Log, Schalten und `ack_state` laufen weiter (`raise_exception: False`).
 
-**Schalten:** `PUT /api/v1.0/data/iot_datapoint/<id>` mit `{"target_value": "on"}` bzw. `"off"`, als eigener Dashboard-Benutzer, dessen Gruppe `iot_datapoint` lesen und ändern darf. Danach der bekannte Ablauf (5.4): senden, `pending`, `ack` oder `nack`, jeder Schritt kommt über das Zustands-Topic zurück. `toggle` entscheidet das Dashboard anhand des angezeigten Istwerts. Schaltbefehle über MQTT sind nicht vorgesehen, dort gibt es keine Benutzerrechte.
+**Schalten:** `PUT /api/v1.0/data/iot_datapoint/<id>` mit `{"target_value": "on"}` bzw. `"off"`, oder die Aktion `iot_datapoint_set` (6.6), als Benutzer `IoTSrv`. Seine Gruppe (10000) darf die Smarthome-Tabellen lesen und `iot_datapoint` ändern (`install.sql`, auch für bestehende Installationen). Danach der bekannte Ablauf (5.4): senden, `pending`, `ack` oder `nack`, jeder Schritt kommt über das Zustands-Topic zurück. `toggle` entscheidet das Dashboard anhand des angezeigten Istwerts. Schaltbefehle über MQTT sind nicht vorgesehen, dort gibt es keine Benutzerrechte.
 
 **Nicht Teil davon:** eigener WebSocket- oder SSE-Endpunkt in der restapi, Verläufe von Messwerten (dafür gibt es die REST-API von `iot_sensor_data`). Der Broker braucht für ein Dashboard im Browser einen WebSocket-Listener und einen Benutzer, der die Topics nur lesen darf. Das richtet der Betreiber ein.
 
