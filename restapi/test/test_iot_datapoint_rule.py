@@ -6,6 +6,7 @@ from unittest import mock
 from config import CONFIG
 from core.plugin import Plugin, call_plugin
 from services.plugin_api import PluginApi
+import services.plugin_api
 from core.appinfo import AppInfo
 from core.fetchxmlparser import FetchXmlParser, escape_xml_value
 from services.database import DatabaseServices
@@ -15,6 +16,7 @@ import iot_datapoint_shelly
 import iot_datapoint_pending_timeout
 import iot_rule_execute
 import iot_plugin_xsense_sensor
+import iot_datapoint_set
 
 #
 # Tests for docs/smarthome-datapoint-rule.md, stage 1 (iot_datapoint, switching
@@ -39,6 +41,7 @@ class TestIotDatapoint(unittest.TestCase):
         self._insert("iot_device", id=DEVICE, name=DEVICE, address="0.0.0.0", vendor_id=self._vendor_id())
 
         self.sent=[]
+        self.states=[]
         self.publish_error=None
         patcher=mock.patch('services.plugin_api._Mqtt.publish', autospec=True, side_effect=self._publish)
         patcher.start()
@@ -52,6 +55,10 @@ class TestIotDatapoint(unittest.TestCase):
         AppInfo.logoff(self.context)
 
     def _publish(self, mqtt, topic, payload, retain=False, broker="default", qos=None):
+        # state for a dashboard (iot_datapoint_publish_state) on the broker default
+        if broker=="default" and "/iot_datapoint/" in topic:
+            self.states.append({"topic": topic, "payload": json.loads(payload) if payload else None, "retain": retain})
+            return
         # only the smart home broker, not e.g. api_mqtt_endpoint of iot_sensor_data
         if broker!="smarthome":
             return
@@ -376,6 +383,172 @@ class TestIotDatapoint(unittest.TestCase):
         iot_lib_datapoint.set_ack_state(self._api(), old, "ack")
 
         self.assertEqual(self._get(self.light)['ack_state'], "ack")
+
+    # --- state for a dashboard (iot_datapoint_publish_state) ---
+
+    def _states_of(self, id, kind="state"):
+        return [m for m in self.states if m['topic'].endswith(f"/iot_datapoint/{kind}/{id}")]
+
+    def test_state_follows_target_and_ack(self):
+        self._shelly_status(switch_0={"id": 0, "output": False})
+        self._ui_set_target(self.light, "on")
+        last=self._states_of(self.light)[-1]
+        self.assertTrue(last['retain'])
+        self.assertRegex(last['topic'], r"^restapi/[^/]+/solution/iot/event/iot_datapoint/state/\d+$")
+        self.assertEqual((last['payload']['target_value'], last['payload']['actual_value'], last['payload']['ack_state']), ("on", "off", "pending"))
+        self.assertEqual(last['payload']['name'], f"{PREFIX} Licht")
+        self.assertIs(last['payload']['is_enabled'], True)
+
+        self._shelly_status(switch_0={"id": 0, "output": True})
+        last=self._states_of(self.light)[-1]['payload']
+        self.assertEqual((last['actual_value'], last['ack_state']), ("on", "ack"))
+
+    def test_state_on_insert_and_delete(self):
+        stairs=self._second_light()
+        self.assertEqual(self._states_of(stairs)[-1]['payload']['id'], stairs)
+        self.assertIsNone(self._states_of(stairs)[-1]['payload']['target_value'])
+
+        self._delete("iot_datapoint", "id", stairs)
+        last=self._states_of(stairs)[-1]
+        self.assertIsNone(last['payload'])
+        self.assertTrue(last['retain'])
+
+    def test_state_on_nack_of_many_datapoints(self):
+        stairs=self._second_light()
+        self._set_ack(self.light, "pending", 600)
+        self._set_ack(stairs, "pending", 600)
+        self.states=[]
+
+        self._pending_timeout()
+
+        self.assertEqual(self._states_of(self.light)[-1]['payload']['ack_state'], "nack")
+        self.assertEqual(self._states_of(stairs)[-1]['payload']['ack_state'], "nack")
+
+    def test_event_of_button_without_retain(self):
+        button=self._button("3")
+        self.states=[]
+        self._shelly_event(3, "single_push")
+
+        events=self._states_of(button, "event")
+        self.assertEqual(len(events), 1)
+        self.assertFalse(events[0]['retain'])
+        self.assertEqual(events[0]['payload']['event'], "single_push")
+        self.assertEqual(self._states_of(button), [])
+
+    # --- action iot_datapoint_set ---
+
+    def _set(self, datapoint_id, value, ack=None):
+        input={"datapoint_id": datapoint_id, "value": value}
+        if ack!=None:
+            input['ack']=ack
+        params={"input": input, "output": {}}
+        call_plugin(iot_datapoint_set.execute, self.context, {}, params)
+        return params['output']
+
+    def test_set_sends_without_ack(self):
+        self._shelly_status(switch_0={"id": 0, "output": False})
+        output=self._set(self.light, "on")
+
+        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(self.sent[0]['payload']['params'], {"id": 0, "on": True})
+        self.assertEqual((output['target_value'], output['actual_value'], output['ack_state'], output['sent']), ("on", "off", "pending", True))
+
+    def test_set_with_ack_sends_nothing_and_runs_rules(self):
+        stairs=self._second_light()
+        self._rule(self.light, "on", stairs, "on")
+        self._shelly_status(switch_0={"id": 0, "output": False}, switch_1={"id": 1, "output": False})
+
+        output=self._set(self.light, "on", ack=True)
+
+        self.assertEqual((output['target_value'], output['actual_value'], output['ack_state'], output['sent']), ("on", "on", "ack", False))
+        # only the rule sends: the stairs, not the light itself
+        self.assertEqual([m['payload']['params'] for m in self.sent], [{"id": 1, "on": True}])
+
+    def test_set_with_ack_confirms_a_pending_target(self):
+        self._shelly_status(switch_0={"id": 0, "output": True})
+        self._set_ack(self.light, "nack", 600)
+        self._update("iot_datapoint", self.light, target_value="on")
+        self._set_ack(self.light, "nack", 600)
+
+        self.assertEqual(self._set(self.light, "on", ack=True)['ack_state'], "ack")
+
+    def test_set_toggle(self):
+        self._shelly_status(switch_0={"id": 0, "output": True})
+        self.assertEqual(self._set(self.light, "toggle")['target_value'], "off")
+
+    def test_set_without_origin(self):
+        variable=self._insert("iot_datapoint", name=f"{PREFIX} Automatik", capability="switch")
+        self.assertEqual(self._set(variable, "on")['ack_state'], "nack")
+        output=self._set(variable, "on", ack=True)
+        self.assertEqual((output['actual_value'], output['ack_state'], output['sent']), ("on", "ack", False))
+        self.assertEqual(self.sent, [])
+
+    def test_set_rejects(self):
+        sensor=self._sensor_datapoint()
+        self.assertIn("switch", self._assert_rejected(self._set, sensor, "on"))
+        self.assertIn("value", self._assert_rejected(self._set, self.light, "dim"))
+        self.assertIn("ack", self._assert_rejected(self._set, self.light, "on", ack="yes"))
+        self.assertIn("not found", self._assert_rejected(self._set, 999999999, "on"))
+        self._update("iot_datapoint", self.light, is_enabled=0)
+        self.assertIn("disabled", self._assert_rejected(self._set, self.light, "on"))
+
+    # --- origin action (own plugin) ---
+
+    def _action_datapoint(self, action="iot_send_test"):
+        return self._insert("iot_datapoint", name=f"{PREFIX} Fremdgerät", capability="switch", action=action)
+
+    # only the send actions, every other action (e.g. iot_rule_execute) runs
+    def _mock_action(self, side_effect):
+        calls=[]
+        original=services.plugin_api._Action.call
+        def call(facade, name, input, required=True):
+            if not name.startswith("iot_send_"):
+                return original(facade, name, input, required)
+            calls.append((name, input))
+            return side_effect(name, input)
+        patcher=mock.patch('services.plugin_api._Action.call', autospec=True, side_effect=call)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return calls
+
+    def test_action_is_called_and_confirms_later(self):
+        datapoint=self._action_datapoint()
+        calls=self._mock_action(lambda name, input: {})
+
+        self._ui_set_target(datapoint, "on")
+        self.assertEqual(calls, [("iot_send_test", {"datapoint_id": datapoint, "value": "on"})])
+        self.assertEqual(self._get(datapoint)['ack_state'], "pending")
+
+        # the own plugin reports the feedback of its device
+        self._set(datapoint, "on", ack=True)
+        dp=self._get(datapoint)
+        self.assertEqual((dp['actual_value'], dp['ack_state']), ("on", "ack"))
+
+    def test_action_confirming_while_sending_stays_ack(self):
+        datapoint=self._action_datapoint()
+        self._mock_action(lambda name, input: self._set(input['datapoint_id'], input['value'], ack=True))
+
+        self._ui_set_target(datapoint, "on")
+
+        dp=self._get(datapoint)
+        self.assertEqual((dp['actual_value'], dp['ack_state']), ("on", "ack"))
+
+    def test_action_error_is_nack(self):
+        datapoint=self._action_datapoint()
+        def fail(name, input):
+            raise RuntimeError("device offline")
+        self._mock_action(fail)
+
+        self._ui_set_target(datapoint, "on")
+        self.assertEqual(self._get(datapoint)['ack_state'], "nack")
+
+    def test_origin_validation(self):
+        self.assertIn("iot_send_", self._assert_rejected(self._action_datapoint, "api_mcp_demo"))
+        self.assertIn("at most one origin", self._assert_rejected(self._insert, "iot_datapoint",
+            name=f"{PREFIX} Doppelt", capability="switch", iob_state=f"{PREFIX}.x", action="iot_send_test"))
+        # an update is checked with the stored origin
+        self.assertIn("at most one origin", self._assert_rejected(self._update, "iot_datapoint", self.light, action="iot_send_test"))
+        self._update("iot_datapoint", self.light, name=f"{PREFIX} Licht")
 
     # --- condition of a rule ---
 

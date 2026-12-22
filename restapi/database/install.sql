@@ -408,6 +408,7 @@ CREATE TABLE IF NOT EXISTS iot_datapoint(
     device_channel_id int NULL COMMENT 'Origin Shelly: references iot_device_channel, sets device_id and channel',
     sensor_id varchar(250) NULL COMMENT 'Origin measured value: references iot_sensor',
     iob_state varchar(250) NULL COMMENT 'Origin ioBroker: state id',
+    action varchar(100) NULL COMMENT 'Origin own plugin: action called to send, prefix iot_send_',
     target_value varchar(50) NULL COMMENT 'Target value, written only by the restapi',
     target_on datetime NULL,
     actual_value varchar(50) NULL COMMENT 'Actual value, written only by the device',
@@ -443,6 +444,9 @@ ALTER TABLE iot_datapoint DROP INDEX IF EXISTS unique_key_iot_datapoint_device;
 /* Shelly origin chosen from iot_device_channel (plugin iot_datapoint_channel) */
 ALTER TABLE iot_datapoint ADD COLUMN IF NOT EXISTS device_channel_id int NULL COMMENT 'Origin Shelly: references iot_device_channel, sets device_id and channel' AFTER channel;
 ALTER TABLE iot_datapoint ADD CONSTRAINT fk_iot_datapoint_device_channel_id FOREIGN KEY IF NOT EXISTS (device_channel_id) REFERENCES iot_device_channel (id);
+
+/* Origin own plugin (docs/smarthome-datapoint-rule.md, 4.1, 6.2) */
+ALTER TABLE iot_datapoint ADD COLUMN IF NOT EXISTS action varchar(100) NULL COMMENT 'Origin own plugin: action called to send, prefix iot_send_' AFTER iob_state;
 
 /* Smarthome: Regeln (docs/smarthome-datapoint-rule.md, 4.2) */
 CREATE TABLE IF NOT EXISTS iot_rule(
@@ -841,7 +845,7 @@ INSERT IGNORE INTO api_table(id,alias,table_name,id_field_name,id_field_type,des
 INSERT IGNORE INTO api_table(id,alias,table_name,id_field_name,id_field_type,desc_field_name,description,solution_id)
     VALUES
     (10033,'iot_datapoint','iot_datapoint','id','int','name',
-    'Logical datapoint of the smart home (e.g. a light, a button, a sensor) with target value (target_value, written by the restapi, sends the command to the device) and actual value (actual_value, written only by the device). ack_state shows whether the device confirmed the target value: ack, pending or nack. Exactly one origin is set: device_id+channel (Shelly, filled from device_channel_id if that is set), sensor_id (iot_sensor) or iob_state (ioBroker).',
+    'Logical datapoint of the smart home (e.g. a light, a button, a sensor) with target value (target_value, written by the restapi, sends the command to the device) and actual value (actual_value, written by the device or by the action iot_datapoint_set with ack=true). ack_state shows whether the device confirmed the target value: ack, pending or nack. At most one origin is set: device_id+channel (Shelly, filled from device_channel_id if that is set), sensor_id (iot_sensor), iob_state (ioBroker) or action (own plugin that sends). Without origin nothing is sent; such a datapoint is confirmed only by iot_datapoint_set with ack=true (e.g. a variable). To switch, use the tool smarthome_set_datapoint.',
     10000);
 
 INSERT IGNORE INTO api_table(id,alias,table_name,id_field_name,id_field_type,desc_field_name,description,solution_id)
@@ -860,7 +864,7 @@ INSERT IGNORE INTO api_table(id,alias,table_name,id_field_name,id_field_type,des
 UPDATE api_table SET description='Simple smart home rule: when the actual value of trigger_datapoint_id becomes trigger_value (for a button: when the event trigger_value arrives), the target value of action_datapoint_id is set to action_value (on, off or toggle). Optional condition: the rule runs only if the actual value of condition_datapoint_id compared with condition_operator (=, !=, < or >, empty means =) to condition_value is true; a change of that datapoint does not trigger the rule. Several matching rules run in the order of sorting.' WHERE id=10034;
 
 /* existing installations: description with device_channel_id */
-UPDATE api_table SET description='Logical datapoint of the smart home (e.g. a light, a button, a sensor) with target value (target_value, written by the restapi, sends the command to the device) and actual value (actual_value, written only by the device). ack_state shows whether the device confirmed the target value: ack, pending or nack. Exactly one origin is set: device_id+channel (Shelly, filled from device_channel_id if that is set), sensor_id (iot_sensor) or iob_state (ioBroker).' WHERE id=10033;
+UPDATE api_table SET description='Logical datapoint of the smart home (e.g. a light, a button, a sensor) with target value (target_value, written by the restapi, sends the command to the device) and actual value (actual_value, written by the device or by the action iot_datapoint_set with ack=true). ack_state shows whether the device confirmed the target value: ack, pending or nack. At most one origin is set: device_id+channel (Shelly, filled from device_channel_id if that is set), sensor_id (iot_sensor), iob_state (ioBroker) or action (own plugin that sends). Without origin nothing is sent; such a datapoint is confirmed only by iot_datapoint_set with ack=true (e.g. a variable). To switch, use the tool smarthome_set_datapoint.' WHERE id=10033;
 
 
 INSERT IGNORE INTO api_table_field (table_id,label,name,type_id,control_config) VALUES(10017, 'ID','id','int','{"disabled": true}');
@@ -1022,6 +1026,7 @@ call api_proc_create_table_field_instance(10033,600, 'channel','Kanal','string',
 UPDATE api_table_field SET control_config='{"disabled": true}' WHERE table_id=10033 AND name IN ('device_id','channel');
 call api_proc_create_table_field_instance(10033,700, 'sensor_id','Sensor','string',2,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10033,800, 'iob_state','ioBroker-State','string',1,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10033,850, 'action','Sende-Aktion (iot_send_...)','string',1,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10033,900, 'target_value','Sollwert','string',1,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10033,1000, 'target_on','Sollwert von','datetime',9,'{"disabled": true}', @out_value);
 call api_proc_create_table_field_instance(10033,1100, 'actual_value','Istwert','string',1,'{"disabled": true}', @out_value);
@@ -1454,6 +1459,24 @@ INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type
 
 INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
     VALUES (10000062,'iot_device_channel_after_update','iot_device_channel','update','after',100,0,10000);
+
+/* Action iot_datapoint_set and MCP tool smarthome_set_datapoint (docs/smarthome-datapoint-rule.md, 6.6) */
+INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
+    VALUES (10000066,'iot_datapoint_set','iot_datapoint_set','execute','before',100,0,10000);
+
+INSERT IGNORE INTO api_mcp_tool(name,description,action,input_schema,output_schema,is_read_only,is_agent_default,solution_id)
+    VALUES ('smarthome_set_datapoint','Schaltet ein echtes Gerät im Haus (Lampe, Steckdose, Relais) über seinen Datenpunkt ein oder aus, value on, off oder toggle. Zum Schalten immer ack=false: dann wird ein Befehl an das Gerät gesendet; ack_state ist danach meist pending, die Bestätigung des Geräts kommt nach wenigen Sekunden (get_record auf iot_datapoint, ack_state ack oder nack). ack=true schaltet NICHTS: Soll- und Istwert werden nur in der Datenbank auf value gesetzt und als bestätigt markiert, Regeln laufen wie bei einer Rückmeldung. ack=true nur für Datenpunkte ohne Gerät (Variablen: device_id, sensor_id, iob_state und action leer) oder wenn der Nutzer ausdrücklich sagt, dass das Gerät schon so steht. Datenpunkte mit query_records auf iot_datapoint (capability = switch) suchen.','iot_datapoint_set',
+    '{"type": "object", "properties": {"datapoint_id": {"type": "integer", "description": "id des Datenpunkts (iot_datapoint) mit capability switch"}, "value": {"type": "string", "enum": ["on", "off", "toggle"], "description": "on, off oder toggle (aus dem Istwert berechnet)"}, "ack": {"type": "boolean", "default": false, "description": "false: schalten (Befehl an das Gerät). true: nichts senden, nur als bestätigt eintragen"}}, "required": ["datapoint_id", "value"], "additionalProperties": false}',
+    '{"type": "object", "properties": {"datapoint_id": {"type": "integer"}, "name": {"type": "string"}, "target_value": {"type": ["string", "null"], "description": "Sollwert"}, "actual_value": {"type": ["string", "null"], "description": "Istwert"}, "ack_state": {"type": ["string", "null"], "description": "ack, pending oder nack"}, "sent": {"type": "boolean", "description": "true: ein Befehl wurde an das Gerät gesendet"}}, "required": ["datapoint_id", "name", "target_value", "actual_value", "ack_state", "sent"]}',
+    0,0,10000);
+
+/* State of the datapoints for a dashboard (docs/smarthome-datapoint-rule.md, 6.5), after iot_datapoint_after_update */
+INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
+    VALUES (10000063,'iot_datapoint_publish_state','iot_datapoint','insert','after',200,0,10000);
+INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
+    VALUES (10000064,'iot_datapoint_publish_state','iot_datapoint','update','after',200,0,10000);
+INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
+    VALUES (10000065,'iot_datapoint_publish_state','iot_datapoint','delete','after',200,0,10000);
 
 INSERT IGNORE INTO api_setting (setting,value,description,solution_id)
     VALUES ('iot.datapoint.pending_timeout_sec','30','Smarthome: seconds until a sent target value without confirmation becomes nack',10000);

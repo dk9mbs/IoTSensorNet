@@ -6,8 +6,8 @@ import iot_lib_datapoint as datapoints
 # after iot_datapoint/update (docs/smarthome-datapoint-rule.md, 6.2):
 #  actual_value changed: align the target value, ack_state ack, start the rules
 #  last_event written:   start the rules with the event (every event)
-#  target_value set:     target != actual: send, ack_state pending (nack if
-#                        sending fails); target == actual: ack_state ack
+#  target_value set:     target != actual: ack_state pending, then send
+#                        (nack if sending fails); target == actual: ack_state ack
 # Updates that only write ack_state/ack_on/target_on trigger nothing.
 #
 
@@ -74,13 +74,14 @@ def _target_changed(api, datapoint_id, set_target_on):
         datapoints.set_ack_state(api, datapoint, 'ack', **values)
         return
 
+    # pending before sending: an action (origin action) may confirm while
+    # send runs (iot_datapoint_set with ack=true), a later pending would
+    # overwrite that ack. A new command restarts the waiting time
+    # (set_ack_state always writes ack_on).
+    datapoints.set_ack_state(api, datapoint, 'pending', **values)
+
     try:
         datapoints.send(api, datapoint, target)
     except datapoints.SendError as err:
         api.log.error(f"Datapoint {datapoint_id}: {err}")
-        datapoints.set_ack_state(api, datapoint, 'nack', **values)
-        return
-
-    # a new command restarts the waiting time, also when it was pending before
-    values['ack_on']=datetime.datetime.now()
-    datapoints.set_ack_state(api, datapoint, 'pending', **values)
+        datapoints.set_ack_state(api, datapoint, 'nack')
