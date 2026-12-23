@@ -586,7 +586,7 @@ Nächste freie ID am 19.12.2026: 10000052.
 - Feld `action` („Sende-Aktion (iot_send_...)“) in `iot_datapoint`. Die Prüfung von Präfix und Herkunft macht `iot_datapoint_channel` (vor `insert`/`update`).
 - `api_mcp_tool`: `smarthome_set_datapoint` (Aktion `iot_datapoint_set`, `is_read_only=0`, `is_agent_default=0`, mit `output_schema`).
 - Views `default` für alle drei Tabellen. Liste der Datenpunkte mit Raum, Name, Sollwert, Istwert und Zeitpunkt. Auswahl-Ansicht 10045 für `iot_device_channel` (Gruppe Gerät, Text „Kanal n · Name“).
-- Navigation in App 10000: „Datenpunkte“, „Regeln“ und „Fähigkeiten“.
+- Navigation in App 10001 „Smarthome“ (bis 23.12.2026 App 10000): „Datenpunkte“, „Regeln“ und „Fähigkeiten“, dazu „Räume“ und „Etagen“. Agenten-Einträge und „Benachrichtigungen“ stehen in App 10002 „IoT Agenten“, alles Übrige in App 10000 „IoT Einrichtung“.
 - Rechte wie bei `iot_room`.
 
 ## 8. Voraussetzungen
