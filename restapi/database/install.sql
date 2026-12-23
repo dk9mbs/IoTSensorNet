@@ -1513,9 +1513,19 @@ INSERT IGNORE INTO api_setting (setting,value,description,solution_id)
 
 
 
+-- Navigation in drei Apps: Smarthome (10001), IoT Agenten (10002), IoT Einrichtung (10000).
+-- Die Zeilen der Lösung werden oben gelöscht und hier neu angelegt.
 INSERT IGNORE INTO api_ui_app (id, name,description,home_url,solution_id)
 VALUES (
-10000,'IoT Service App','System Verwaltungs App','/ui/v1.0/data/view/iot_sensor/default?app_id=10000',10000);
+10000,'IoT Einrichtung','Sensoren, Aktoren, Nodes und Routing','/ui/v1.0/data/view/iot_sensor/default?app_id=10000',10000);
+
+INSERT IGNORE INTO api_ui_app (id, name,description,home_url,solution_id)
+VALUES (
+10001,'Smarthome','Regeln, Datenpunkte, Räume und Etagen','/ui/v1.0/data/view/iot_datapoint/default?app_id=10001',10000);
+
+INSERT IGNORE INTO api_ui_app (id, name,description,home_url,solution_id)
+VALUES (
+10002,'IoT Agenten','Agenten, Agenten-Rechner und Benachrichtigungen','/ui/v1.0/data/view/iot_agent/default?app_id=10002',10000);
 
 INSERT IGNORE INTO api_ui_app_nav_item(id, app_id,name,url,type_id,solution_id) VALUES (
 10000,10000,'Sensoren','/ui/v1.0/data/view/iot_sensor/default',1,10000);
@@ -1560,34 +1570,34 @@ INSERT IGNORE INTO api_ui_app_nav_item(id, app_id,name,url,type_id,solution_id) 
 10013,10000,'Taupunkt Sensoren','/ui/v1.0/data/view/iot_dew_point_sensor/default',1,10000);
 
 INSERT IGNORE INTO api_ui_app_nav_item(id, app_id,name,url,type_id,solution_id) VALUES (
-10014,10000,'Agenten Rechner','/ui/v1.0/data/view/iot_agent_host/default',1,10000);
+10014,10002,'Agenten Rechner','/ui/v1.0/data/view/iot_agent_host/default',1,10000);
 
 INSERT IGNORE INTO api_ui_app_nav_item(id, app_id,name,url,type_id,solution_id) VALUES (
-10015,10000,'Agenten Konfiguration','/ui/v1.0/data/view/iot_agent_config/default',1,10000);
+10015,10002,'Agenten Konfiguration','/ui/v1.0/data/view/iot_agent_config/default',1,10000);
 
 INSERT IGNORE INTO api_ui_app_nav_item(id, app_id,name,url,type_id,solution_id) VALUES (
-10016,10000,'Agenten','/ui/v1.0/data/view/iot_agent/default',1,10000);
+10016,10002,'Agenten','/ui/v1.0/data/view/iot_agent/default',1,10000);
 
 INSERT IGNORE INTO api_ui_app_nav_item(id, app_id,name,url,type_id,solution_id) VALUES (
-10017,10000,'Agenten Status','/ui/v1.0/data/view/iot_agent_status/default',1,10000);
+10017,10002,'Agenten Status','/ui/v1.0/data/view/iot_agent_status/default',1,10000);
 
 INSERT IGNORE INTO api_ui_app_nav_item(id, app_id,name,url,type_id,solution_id) VALUES (
-10018,10000,'Benachrichtigungen','/ui/v1.0/data/view/iot_notification/default',1,10000);
+10018,10002,'Benachrichtigungen','/ui/v1.0/data/view/iot_notification/default',1,10000);
 
 INSERT IGNORE INTO api_ui_app_nav_item(id, app_id,name,url,type_id,solution_id) VALUES (
-10019,10000,'Räume','/ui/v1.0/data/view/iot_room/default',1,10000);
+10019,10001,'Räume','/ui/v1.0/data/view/iot_room/default',1,10000);
 
 INSERT IGNORE INTO api_ui_app_nav_item(id, app_id,name,url,type_id,solution_id) VALUES (
-10020,10000,'Etagen','/ui/v1.0/data/view/iot_floor/default',1,10000);
+10020,10001,'Etagen','/ui/v1.0/data/view/iot_floor/default',1,10000);
 
 INSERT IGNORE INTO api_ui_app_nav_item(id, app_id,name,url,type_id,solution_id) VALUES (
-10021,10000,'Datenpunkte','/ui/v1.0/data/view/iot_datapoint/default',1,10000);
+10021,10001,'Datenpunkte','/ui/v1.0/data/view/iot_datapoint/default',1,10000);
 
 INSERT IGNORE INTO api_ui_app_nav_item(id, app_id,name,url,type_id,solution_id) VALUES (
-10022,10000,'Regeln','/ui/v1.0/data/view/iot_rule/default',1,10000);
+10022,10001,'Regeln','/ui/v1.0/data/view/iot_rule/default',1,10000);
 
 INSERT IGNORE INTO api_ui_app_nav_item(id, app_id,name,url,type_id,solution_id) VALUES (
-10023,10000,'Fähigkeiten','/ui/v1.0/data/view/iot_datapoint_capability/default',1,10000);
+10023,10001,'Fähigkeiten','/ui/v1.0/data/view/iot_datapoint_capability/default',1,10000);
 
 
 INSERT IGNORE INTO api_mqtt_message_bus (id, topic, regex, alias, solution_id) VALUES (100000001, '+/rpc', '^shelly.*/rpc$', 'iot_shelly/',10000);

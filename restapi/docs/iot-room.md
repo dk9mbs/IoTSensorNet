@@ -147,7 +147,7 @@ Anpassung bestehender Views:
 - **LISTVIEW `default` von `iot_sensor` (10001):** Left Join auf `iot_room`, neue Spalte „Raum“
 - **LISTVIEW `default` von `iot_device` (10021):** Left Join auf `iot_room`, neue Spalte „Raum“
 
-### 4.4 Navigation (`api_ui_app_nav_item`, App 10000)
+### 4.4 Navigation (`api_ui_app_nav_item`, App 10001 „Smarthome“, bis 23.12.2026 App 10000)
 
 | ID | Name | URL |
 |---|---|---|
