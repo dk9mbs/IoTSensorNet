@@ -352,9 +352,6 @@ CREATE TABLE IF NOT EXISTS iot_sensor (
 
 ALTER TABLE iot_sensor ADD COLUMN IF NOT EXISTS type_id int NULL;
 ALTER TABLE iot_sensor ADD CONSTRAINT  FOREIGN KEY IF NOT EXISTS (type_id) REFERENCES iot_sensor_type (id);
-
--- 10000002 'X-Sense CO2 Melder' was a mistake (CO detector = 10000003): remove it where it is not used
-DELETE FROM iot_sensor_type WHERE id=10000002 AND NOT EXISTS (SELECT 1 FROM iot_sensor WHERE type_id=10000002);
 ALTER TABLE iot_sensor ADD COLUMN IF NOT EXISTS notify smallint NOT NULL DEFAULT '-1' COMMENT 'Notify in case of watchdog errors';
 ALTER TABLE iot_sensor ADD COLUMN IF NOT EXISTS store_min_interval_sec int NULL COMMENT 'Min. seconds between two values stored because of a change';
 ALTER TABLE iot_sensor ADD COLUMN IF NOT EXISTS store_max_interval_sec int NULL COMMENT 'Heartbeat: store at the latest after x sec. NULL=no throttling';
