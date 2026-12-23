@@ -1513,7 +1513,7 @@ INSERT IGNORE INTO api_setting (setting,value,description,solution_id)
 
 
 
--- Navigation in drei Apps: Smarthome (10001), IoT Agenten (10002), IoT Einrichtung (10000).
+-- Navigation in drei Apps: IoT Smarthome (10001), IoT Agenten (10002), IoT Einrichtung (10000).
 -- Die Zeilen der Lösung werden oben gelöscht und hier neu angelegt.
 INSERT IGNORE INTO api_ui_app (id, name,description,home_url,solution_id)
 VALUES (
@@ -1521,7 +1521,7 @@ VALUES (
 
 INSERT IGNORE INTO api_ui_app (id, name,description,home_url,solution_id)
 VALUES (
-10001,'Smarthome','Regeln, Datenpunkte, Räume und Etagen','/ui/v1.0/data/view/iot_datapoint/default?app_id=10001',10000);
+10001,'IoT Smarthome','Regeln, Datenpunkte, Räume und Etagen','/ui/v1.0/data/view/iot_datapoint/default?app_id=10001',10000);
 
 INSERT IGNORE INTO api_ui_app (id, name,description,home_url,solution_id)
 VALUES (
