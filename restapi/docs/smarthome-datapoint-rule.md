@@ -158,6 +158,8 @@ Die Basis meldet jeden Rauchmelder (Modell XS01-M, im Haus 12 Stück) mit fünf 
 
 **Gerätekanal statt Eingabe** (21.12.2026): Im Formular wählt man den Shelly-Kanal aus `iot_device_channel` (`device_channel_id`), statt Gerät und Kanalnummer einzutippen. Die Liste zeigt die Kanäle nach Gerät gruppiert, z. B. „Flur EG II“ → „Kanal 2 · Stufenbeleuchtung Treppenhaus (unten)“ (Auswahl-Ansicht 10045, restapi ab der `SELECTVIEW`-Auswahlliste). Das Plugin `iot_datapoint_channel` (vor `insert`/`update`) kopiert `device_id` und `channel` des Kanals in den Datenpunkt. Die Herkunft bleibt damit `device_id` + `channel` + `capability`: Shelly-Plugin, Senden und eindeutiger Schlüssel ändern sich nicht. `device_id` und `channel` sind im Formular nur noch lesbar.
 
+**Dropdown mit Suche** (23.12.2026): Die Auswahlfelder für Sensor, Gerät, Kanal und Datenpunkt verwenden Steuerelement 21 der restapi (`SELECTSEARCH`), auch in den anderen Tabellen der Lösung. Kennt die restapi es noch nicht, legt `install.sql` das normale Dropdown (2) an. Nach dem Update der restapi die Lösung dann noch einmal installieren.
+
 - Ein Kanal kann einen Taster und einen Schalter tragen (Ausnahme oben): beide Datenpunkte zeigen auf dieselbe Zeile, die Fähigkeit unterscheidet sie.
 - Ändern sich `device_id` oder `channel` eines Kanals (Gerätetausch), zieht `iot_device_channel_after_update` alle verknüpften Datenpunkte nach. Ein neuer Name des Kanals ändert nichts.
 - Ein unbekannter Kanal wird abgelehnt, ein leeres `device_channel_id` ändert nichts. Löschen eines verknüpften Kanals verhindert der Fremdschlüssel.
