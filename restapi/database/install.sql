@@ -331,6 +331,7 @@ INSERT IGNORE INTO iot_sensor_type (id, name) VALUES (7, 'DWD API');
 INSERT IGNORE INTO iot_sensor_type (id, name) VALUES (8, 'Shelly BLE H&T');
 INSERT IGNORE INTO iot_sensor_type (id, name) VALUES (10000001, 'X-Sense Rauchmelder');
 INSERT IGNORE INTO iot_sensor_type (id, name) VALUES (10000002, 'X-Sense CO2 Melder');
+INSERT IGNORE INTO iot_sensor_type (id, name) VALUES (10000003, 'X-Sense Kohlenmonoxidmelder');
 
 CREATE TABLE IF NOT EXISTS iot_sensor (
     id varchar(250) NOT NULL COMMENT 'unique id',
