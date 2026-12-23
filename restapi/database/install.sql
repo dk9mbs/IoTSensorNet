@@ -2356,3 +2356,8 @@ INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,soluti
         <field name="name" table_alias="c" alias="name"/>
     </select>
 </restapi>');
+
+
+/* hint if the restapi does not know the dropdown with search yet (@control_search, see above), no output otherwise */
+SELECT 'Die restapi kennt Control 21 (Dropdown mit Suche) noch nicht, es wurden normale Dropdowns angelegt. Bitte die restapi aktualisieren und IoTSensorNet danach noch einmal installieren.' AS 'ACHTUNG'
+    FROM DUAL WHERE @control_search=2;
