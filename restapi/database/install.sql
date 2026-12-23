@@ -885,6 +885,11 @@ SET @control_search=IF(EXISTS(SELECT 1 FROM api_table_field_control WHERE id=21 
  * Reference fields of tables without own field definitions: position and label as created by tools/metadata.py,
  * only the control is set.
  */
+/* internal_sensor_id has no foreign key (routings of deleted sensors exist): set the reference here, tools/metadata.py keeps it */
+call api_proc_create_table_field_instance(10002,10, 'internal_sensor_id','internal_sensor_id','string',@control_search,'{}', @out_value);
+UPDATE api_table_field
+    SET is_lookup=-1, referenced_table_name='iot_sensor', referenced_table_id=10001, referenced_field_name='id'
+    WHERE id=@out_value AND provider_id='MANUFACTURER';
 call api_proc_create_table_field_instance(10002,10, 'status_id','status_id','int',@control_search,'{}', @out_value);
 call api_proc_create_table_field_instance(10005,10, 'source_id','source_id','int',@control_search,'{}', @out_value);
 call api_proc_create_table_field_instance(10005,10, 'node_id','node_id','int',@control_search,'{}', @out_value);
