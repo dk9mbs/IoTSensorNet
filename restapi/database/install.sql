@@ -6,20 +6,6 @@ DELETE FROM api_event_handler WHERE solution_id=10000;
 
 INSERT IGNORE INTO api_solution(id,name) VALUES (10000, 'IoTSensorNet');
 
-CREATE TABLE IF NOT EXISTS iot_device_log(
-    id int NOT NULL AUTO_INCREMENT COMMENT 'Unique ID',
-    device_id varchar(250) NOT NULL COMMENT '' COMMENT 'Device ID references to iot_device',
-    channel varchar(50) NOT NULL DEFAULT '0' COMMENT 'Name/ID of the channel',
-    channel_value varchar(50) NULL DEFAULT '0' COMMENT 'Value/Status',
-    action_type varchar(50) NOT NULL DEFAULT 'NOACTION' COMMENT 'INPUT, SWITCH or NOTDEFINED',
-    device_channel_id int NULL COMMENT '',
-    message text NULL COMMENT 'Message if exists (JSON)',
-    created_on timestamp default CURRENT_TIMESTAMP NOT NULL COMMENT '',
-    PRIMARY KEY(id),
-    FOREIGN KEY(device_id) REFERENCES iot_device(id),
-    FOREIGN KEY(device_channel_id) REFERENCES iot_device_channel(id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8;
-
 CREATE TABLE IF NOT EXISTS iot_location(
     id int NOT NULL AUTO_INCREMENT,
     name varchar(50) NOT NULL,
@@ -164,6 +150,21 @@ CREATE TABLE IF NOT EXISTS iot_device_channel(
 
 ALTER TABLE iot_device_channel ADD COLUMN IF NOT EXISTS alias varchar(50) NULL  COMMENT 'Alias for this channel' AFTER name;
 
+
+/* after iot_device and iot_device_channel (foreign keys) */
+CREATE TABLE IF NOT EXISTS iot_device_log(
+    id int NOT NULL AUTO_INCREMENT COMMENT 'Unique ID',
+    device_id varchar(250) NOT NULL COMMENT '' COMMENT 'Device ID references to iot_device',
+    channel varchar(50) NOT NULL DEFAULT '0' COMMENT 'Name/ID of the channel',
+    channel_value varchar(50) NULL DEFAULT '0' COMMENT 'Value/Status',
+    action_type varchar(50) NOT NULL DEFAULT 'NOACTION' COMMENT 'INPUT, SWITCH or NOTDEFINED',
+    device_channel_id int NULL COMMENT '',
+    message text NULL COMMENT 'Message if exists (JSON)',
+    created_on timestamp default CURRENT_TIMESTAMP NOT NULL COMMENT '',
+    PRIMARY KEY(id),
+    FOREIGN KEY(device_id) REFERENCES iot_device(id),
+    FOREIGN KEY(device_channel_id) REFERENCES iot_device_channel(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 
 CREATE TABLE IF NOT EXISTS iot_device_categorie_class_mapping(
     id int NOT NULL AUTO_INCREMENT COMMENT '',
