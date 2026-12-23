@@ -901,6 +901,9 @@ call api_proc_create_table_field_instance(10018,10, 'class_id','class_id','strin
 call api_proc_create_table_field_instance(10019,10, 'device_id','device_id','string',@control_search,'{}', @out_value);
 call api_proc_create_table_field_instance(10019,10, 'device_attribute_id','device_attribute_id','int',@control_search,'{}', @out_value);
 
+/* iot_sensor_type: sys_row_id read only. id stays editable, it has no AUTO_INCREMENT and is entered on insert. */
+call api_proc_create_table_field_instance(10009,1000, 'sys_row_id','Row ID','string',1,'{"disabled": true}', @out_value);
+
 call api_proc_create_table_field_instance(10001,100, 'id','ID','string',1,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10001,200, 'alias','Alias','string',1,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10001,300, 'description','Bezeichnung','string',1,'{"disabled": false}', @out_value);
