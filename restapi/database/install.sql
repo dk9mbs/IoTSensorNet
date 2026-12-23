@@ -874,6 +874,12 @@ INSERT IGNORE INTO api_table_field (table_id,label,name,type_id,control_config) 
 INSERT IGNORE INTO api_table_field (table_id,label,name,type_id,control_config) VALUES(10019, 'Erstellt am','created_on','datetime','{"disabled": true}');
 INSERT IGNORE INTO api_table_field (table_id,label,name,type_id,control_config) VALUES(10019, 'ID','id','datetime','{"disabled": true}');
 
+/*
+ * control of the long dropdowns (sensor, device, channel, datapoint): 21 = dropdown with search (SELECTSEARCH).
+ * A restapi without it gets the normal dropdown (2), otherwise the foreign key of control_id stops this script.
+ */
+SET @control_search=IF(EXISTS(SELECT 1 FROM api_table_field_control WHERE id=21 AND control='SELECTSEARCH'),21,2);
+
 call api_proc_create_table_field_instance(10001,100, 'id','ID','string',1,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10001,200, 'alias','Alias','string',1,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10001,300, 'description','Bezeichnung','string',1,'{"disabled": false}', @out_value);
@@ -927,7 +933,7 @@ call api_proc_create_table_field_instance(10012,1900, 'notify','Benachrichtigung
 call api_proc_create_table_field_instance(10022,100, 'id','ID','int',1,'{"disabled": true}', @out_value);
 call api_proc_create_table_field_instance(10022,200, 'name','Bezeichnung','string',1,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10022,300, 'alias','Alias','string',1,'{"disabled": false}', @out_value);
-call api_proc_create_table_field_instance(10022,400, 'device_id','Device','string',2,'{"disabled": true}', @out_value);
+call api_proc_create_table_field_instance(10022,400, 'device_id','Device','string',@control_search,'{"disabled": true}', @out_value);
 call api_proc_create_table_field_instance(10022,500, 'channel','Kanal','string',1,'{"disabled": true}', @out_value);
 call api_proc_create_table_field_instance(10022,600, 'channel_value','Letzter Wert','string',1,'{"disabled": true}', @out_value);
 /*call api_proc_create_table_field_instance(10022,700, '_vendor_id','Hersteller','string',1,'{"disabled": true}', @out_value);*/
@@ -941,8 +947,8 @@ call api_proc_create_table_field_instance(10022,600, 'channel_value','Letzter We
 /* iot_device_log */
 call api_proc_create_table_field_instance(10023,100, 'id','ID','int',1,'{"disabled": true}', @out_value);
 call api_proc_create_table_field_instance(10023,200, 'action_type','BezeichnungAktion','string',1,'{"disabled": true}', @out_value);
-call api_proc_create_table_field_instance(10023,400, 'device_id','Device','string',2,'{"disabled": true}', @out_value);
-call api_proc_create_table_field_instance(10023,450, 'device_channel_id','Kanal','int',2,'{"disabled": true}', @out_value);
+call api_proc_create_table_field_instance(10023,400, 'device_id','Device','string',@control_search,'{"disabled": true}', @out_value);
+call api_proc_create_table_field_instance(10023,450, 'device_channel_id','Kanal','int',@control_search,'{"disabled": true}', @out_value);
 call api_proc_create_table_field_instance(10023,500, 'channel','Kanal','string',1,'{"disabled": true}', @out_value);
 call api_proc_create_table_field_instance(10023,500, 'channel_value','Wert/Status','string',1,'{"disabled": true}', @out_value);
 call api_proc_create_table_field_instance(10023,500, 'message','Nachricht','string',1,'{"disabled": true}', @out_value);
@@ -1019,12 +1025,12 @@ call api_proc_create_table_field_instance(10033,100, 'id','ID','int',14,'{"disab
 call api_proc_create_table_field_instance(10033,200, 'name','Bezeichnung','string',1,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10033,300, 'room_id','Raum','int',2,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10033,400, 'capability','Fähigkeit','string',2,'{"disabled": false}', @out_value);
-call api_proc_create_table_field_instance(10033,450, 'device_channel_id','Gerätekanal (Shelly)','int',2,'{"disabled": false}', @out_value);
-call api_proc_create_table_field_instance(10033,500, 'device_id','Gerät (Shelly)','string',2,'{"disabled": true}', @out_value);
+call api_proc_create_table_field_instance(10033,450, 'device_channel_id','Gerätekanal (Shelly)','int',@control_search,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10033,500, 'device_id','Gerät (Shelly)','string',@control_search,'{"disabled": true}', @out_value);
 call api_proc_create_table_field_instance(10033,600, 'channel','Kanal','string',1,'{"disabled": true}', @out_value);
 /* existing installations: device and channel come from the device channel */
 UPDATE api_table_field SET control_config='{"disabled": true}' WHERE table_id=10033 AND name IN ('device_id','channel');
-call api_proc_create_table_field_instance(10033,700, 'sensor_id','Sensor','string',2,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10033,700, 'sensor_id','Sensor','string',@control_search,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10033,800, 'iob_state','ioBroker-State','string',1,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10033,850, 'action','Sende-Aktion (iot_send_...)','string',1,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10033,900, 'target_value','Sollwert','string',1,'{"disabled": false}', @out_value);
@@ -1040,11 +1046,11 @@ call api_proc_create_table_field_instance(10033,1700, 'created_on','Erstellt am'
 /* iot_rule */
 call api_proc_create_table_field_instance(10034,100, 'id','ID','int',14,'{"disabled": true}', @out_value);
 call api_proc_create_table_field_instance(10034,200, 'name','Bezeichnung','string',1,'{"disabled": false}', @out_value);
-call api_proc_create_table_field_instance(10034,300, 'trigger_datapoint_id','Auslöser','int',2,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10034,300, 'trigger_datapoint_id','Auslöser','int',@control_search,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10034,400, 'trigger_value','Auslösewert','string',1,'{"disabled": false}', @out_value);
-call api_proc_create_table_field_instance(10034,500, 'action_datapoint_id','Ziel-Datenpunkt','int',2,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10034,500, 'action_datapoint_id','Ziel-Datenpunkt','int',@control_search,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10034,600, 'action_value','Schaltbefehl (on/off/toggle)','string',1,'{"disabled": false}', @out_value);
-call api_proc_create_table_field_instance(10034,610, 'condition_datapoint_id','Bedingung: Datenpunkt','int',2,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10034,610, 'condition_datapoint_id','Bedingung: Datenpunkt','int',@control_search,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10034,620, 'condition_operator','Bedingung: Vergleich (=, !=, <, >)','string',1,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10034,630, 'condition_value','Bedingung: Wert','string',1,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10034,700, 'sorting','Reihenfolge','int',14,'{"disabled": false}', @out_value);
@@ -1059,7 +1065,7 @@ call api_proc_create_table_field_instance(10035,300, 'is_enabled','Aktiv','int',
 /* iot_device_routing */
 call api_proc_create_table_field_instance(10017,100, 'id','ID','int',14,'{"disabled": true}', @out_value);
 call api_proc_create_table_field_instance(10017,200, 'internal_device_id','Interne ID','string',1,'{"disabled": false}', @out_value);
-call api_proc_create_table_field_instance(10017,300, 'external_device_id','Externe ID','string',2,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10017,300, 'external_device_id','Externe ID','string',@control_search,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10017,400, 'description','Bezeichnung im Dashboard','string',1,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10017,500, 'show_dashboard','Anzeige im Dashboard','int',19,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10017,600, 'dashboard_pos','Dashboard Pos','int',14,'{"disabled": false}', @out_value);
@@ -1101,7 +1107,7 @@ call api_proc_create_table_field_instance(10006,2300, 'define_mlx90614','#define
 /* sensor change */
 call api_proc_create_table_field_instance(10020,100, 'id','ID','int',14,'{"disabled": true}', @out_value);
 call api_proc_create_table_field_instance(10020,100, 'change_subject','Subject','string',1,'{"disabled": false}', @out_value);
-call api_proc_create_table_field_instance(10020,100, 'sensor_id','Sensor','string',2,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10020,100, 'sensor_id','Sensor','string',@control_search,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10020,100, 'change_date','Datum','datetime',9,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10020,100, 'change_text','Text','string',18,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10020,100, 'created_on','Erstellt am','datetime',9,'{"disabled": true}', @out_value);
@@ -1110,16 +1116,16 @@ call api_proc_create_table_field_instance(10020,100, 'created_on','Erstellt am',
 DELETE FROM api_table_field WHERE table_id=10021;
 call api_proc_create_table_field_instance(10021,100, 'id','ID','int',14,'{"disabled": true}', @out_value);
 call api_proc_create_table_field_instance(10021,200, 'name','Bezeichnung','int',1,'{"disabled": false}', @out_value);
-call api_proc_create_table_field_instance(10021,300, 'temp_sensor_id','Temperatur Sensor (Eingang)','int',2,'{"disabled": false}', @out_value);
-call api_proc_create_table_field_instance(10021,400, 'rel_hum_sensor_id','Rel. Luftfeuchte Sensor (Eingang)','int',2,'{"disabled": false}', @out_value);
-call api_proc_create_table_field_instance(10021,500, 'dew_point_sensor_id','Taupunkt Sensor (Ausgang)','int',2,'{"disabled": false}', @out_value);
-call api_proc_create_table_field_instance(10021,500, 'abs_hum_sensor_id','Abs. Luftfeuchte Sensor (Ausgang)','int',2,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10021,300, 'temp_sensor_id','Temperatur Sensor (Eingang)','int',@control_search,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10021,400, 'rel_hum_sensor_id','Rel. Luftfeuchte Sensor (Eingang)','int',@control_search,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10021,500, 'dew_point_sensor_id','Taupunkt Sensor (Ausgang)','int',@control_search,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10021,500, 'abs_hum_sensor_id','Abs. Luftfeuchte Sensor (Ausgang)','int',@control_search,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10021,800, 'created_on','Erstellt am','datetime',9,'{"disabled": true}', @out_value);
 
 /* device_channel */
 call api_proc_create_table_field_instance(10022,100, 'id','ID','int',14,'{"disabled": true}', @out_value);
 call api_proc_create_table_field_instance(10022,200, 'name','Bezeichnung','int',1,'{"disabled": false}', @out_value);
-call api_proc_create_table_field_instance(10022,300, 'device_id','Device','string',2,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10022,300, 'device_id','Device','string',@control_search,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10022,400, 'channel','Kanal (Device)','string',1,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10022,500, 'channel_value','Last value','string',1,'{"disabled": false}', @out_value);
 
