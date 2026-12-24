@@ -26,6 +26,10 @@
     return svg;
   };
   const LAMP = ['M8.5 15.5c-1.8-1.2-3-3.1-3-5.5a6.5 6.5 0 0 1 13 0c0 2.4-1.2 4.300-3 5.500V18h-7z', 'M9.500 21h5'];
+  const WINDOW = ['M5 4h14v16H5z', 'M12 4v16', 'M5 12h14'];
+  const WINDOW_OPEN = ['M5 4h14v16H5z', 'M5 4l8 3v16l-8-3'];
+  const DOOR = ['M7 3h10v18H7z', 'M4 21h16', 'M14 12v1'];
+  const DOOR_OPEN = ['M7 3h10v18', 'M4 21h16', 'M7 3l7 3v17l-7-2z', 'M11.500 13v1'];
   const THERMOMETER = ['M10 13.500V5a2 2 0 0 1 4 0v8.500a4 4 0 1 1-4 0z', 'M12 9v7'];
 
   const word = (value) => (value === 'on' ? 'an' : value === 'off' ? 'aus' : 'unbekannt');
@@ -71,13 +75,25 @@
     return [`${all.length} online, kein Alarm`, false];
   };
 
+  // null without any contact. One that has not reported yet is not counted as closed
+  const contactText = () => {
+    const all = [...state.datapoints.values()].filter((d) => d.capability === 'contact');
+    if (!all.length) return null;
+    const open = all.filter((d) => d.actual_value === 'open').length;
+    const unknown = all.filter((d) => !d.actual_value).length;
+    if (!open && !unknown) return 'Alle geschlossen';
+    return [open && `${open} von ${all.length} offen`, unknown && `${unknown} ohne Meldung`].filter(Boolean).join(', ');
+  };
+
   const renderSummary = () => {
     const item = (label, text, bad) => el('div', bad ? 'problem' : '', el('span', 'muted', label), el('strong', bad ? 'bad' : '', text));
     const lamps = [...state.datapoints.values()].filter((d) => d.capability === 'switch');
     const nack = lamps.filter((d) => d.ack_state === 'nack').length;
     const [smoke, bad] = smokeText();
+    const contacts = contactText();
     $('summary').replaceChildren(
       item('Rauchmelder', smoke, bad),
+      ...(contacts ? [item('Fenster und Türen', contacts)] : []),
       item('Eingeschaltet', `${lamps.filter((d) => d.actual_value === 'on').length} von ${lamps.length}`),
       item('Ohne Bestätigung', String(nack), nack > 0),
       ...layout.header.map((h) => item(h.label, h.sensors.map((id) => show(state.sensors.get(id))).join(' bei ')))
@@ -113,6 +129,17 @@
     el('div', 'grow', el('div', 'name', 'Thermostat'), el('div', 'note', 'Batterie ' + show(trv.battery, 0))),
     el('div', 'right', el('div', 'name', 'Soll ' + show(trv.target)), el('div', 'muted', 'Ist ' + show(trv.current))));
 
+  // Window or door, reported by the device, nothing to switch
+  const contactRow = (contact) => {
+    const open = contact.actual_value === 'open';
+    const door = /tür|tor/i.test(contact.name);
+    const text = open ? 'Offen' : contact.actual_value === 'closed' ? 'Geschlossen' : '–';
+    const note = contact.actual_value ? `Seit ${time(contact.actual_on)}` : 'Noch keine Meldung';
+    return el('div', 'row' + (open ? ' open' : ''), icon(door ? (open ? DOOR_OPEN : DOOR) : (open ? WINDOW_OPEN : WINDOW)),
+      el('div', 'grow', el('div', 'name', contact.name), el('div', 'note', note)),
+      el('div', 'right', el('div', 'name', text)));
+  };
+
   const renderRooms = () => {
     const focused = document.activeElement && document.activeElement.dataset.id;
     const thermostats = [...devices('trv').values()];
@@ -123,16 +150,19 @@
 
     for (const room of rooms) {
       const lamps = [...state.datapoints.values()].filter((d) => d.capability === 'switch' && d.room_id === room.id);
+      const contacts = [...state.datapoints.values()].filter((d) => d.capability === 'contact' && d.room_id === room.id);
       const trvs = room.id === null ? [] : thermostats.filter((t) => t.current && t.current.room_id === room.id);
       const map = layout.rooms[String(room.id)] || {};
       const own = state.sensors.get(map.temperature);
       const humidity = state.sensors.get(map.humidity);
       const temperature = own || (trvs[0] && trvs[0].current);
-      if (!lamps.length && !trvs.length && !temperature && !humidity) continue;
+      if (!lamps.length && !contacts.length && !trvs.length && !temperature && !humidity) continue;
 
-      lamps.sort((a, b) => a.name.localeCompare(b.name, 'de'));
+      const byName = (a, b) => a.name.localeCompare(b.name, 'de');
+      lamps.sort(byName);
+      contacts.sort(byName);
       const climate = [humidity && 'Feuchte ' + show(humidity, 0), !own && temperature && 'Temperatur vom Thermostat'].filter(Boolean).join(', ');
-      const items = [...trvs.map(thermostatRow), ...lamps.map(lampRow)];
+      const items = [...trvs.map(thermostatRow), ...contacts.map(contactRow), ...lamps.map(lampRow)];
       const card = el('section', 'panel room',
         el('div', 'room-head', el('h2', '', room.name), temperature ? el('strong', '', show(temperature)) : null),
         el('div', 'muted climate', climate), el('div', 'items', ...items));
