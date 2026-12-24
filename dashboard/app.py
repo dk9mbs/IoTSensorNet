@@ -12,11 +12,12 @@ import json
 import logging
 import os
 import queue
+import time
 
 from flask import Flask, Response, abort, jsonify, render_template, request
 
 from mqtt_listener import MqttListener
-from restapi_client import Refresher, RestApiClient, RestApiError
+from restapi_client import Refresher, RestApiClient, RestApiError, Watcher
 from store import Store, WORDS
 
 logger=logging.getLogger(__name__)
@@ -30,11 +31,13 @@ def read_config():
     with open(path, encoding="utf-8") as file:
         return json.load(file)
 
-def create_app(config=None, start=True, store=None, client=None):
+def create_app(config=None, start=True, store=None, client=None, watcher=None):
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(name)s %(levelname)s - %(message)s')
     config=config or read_config()
     store=store or Store()
     client=client or RestApiClient(config['restapi']['url'], config['restapi']['apikey'])
+    listener=MqttListener(config['mqtt'], config['instance'], store)
+    watcher=watcher or Watcher(client, store, listener.hint)
     networks=[ipaddress.ip_network(network) for network in config['allowed_networks']]
     hosts={host.lower() for host in config.get('allowed_hosts', [])} | {'localhost'}
     layout={"rooms": config.get('rooms', {}), "header": config.get('header', []),
@@ -50,7 +53,7 @@ def create_app(config=None, start=True, store=None, client=None):
         for room in layout['rooms'].values():
             extra.update(room.values())
         Refresher(client, store, extra, config['restapi'].get('refresh_sec', 60)).start()
-        MqttListener(config['mqtt'], config['instance'], store).start()
+        listener.start()
 
     # There is no login: only clients of the home network, and only with an IP
     # address or a known name as host (a foreign web site cannot use DNS
@@ -83,7 +86,7 @@ def create_app(config=None, start=True, store=None, client=None):
     @app.get("/healthz")
     def health():
         status=store.snapshot()['status']
-        return jsonify(status), 200 if all(status.values()) else 503
+        return jsonify(status), 200 if all(status[name] for name in ('mqtt', 'restapi', 'loaded')) else 503
 
     @app.get("/api/stream")
     def stream():
@@ -123,12 +126,14 @@ def create_app(config=None, start=True, store=None, client=None):
 
         source=f"PUT iot_datapoint/{datapoint_id}"
         store.add_feed(datapoint['name'], f"Soll {WORDS[value]} gesendet", source, "command")
+        started=time.monotonic()
         try:
             client.set_target(datapoint_id, value)
         except RestApiError as err:
             logger.error(f"Datapoint {datapoint_id}: {err}")
             store.add_feed(datapoint['name'], "Befehl nicht angenommen", source, "nack")
             return jsonify({"error": "restapi hat den Befehl nicht angenommen"}), 502
+        watcher.watch(datapoint_id, started)
         return jsonify({"ok": True})
 
     return app

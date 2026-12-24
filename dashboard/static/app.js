@@ -167,6 +167,7 @@
     if (!state.connected) text = 'Keine Verbindung zum Dashboard, Anzeige ist veraltet';
     else if (!state.status.restapi) text = state.status.loaded ? 'restapi nicht erreichbar' : 'Daten werden geladen';
     else if (!state.status.mqtt) text = 'MQTT getrennt, Rückmeldungen verzögert';
+    else if (state.status.mqtt_hint) text = 'MQTT ohne Rückmeldung: ' + state.status.mqtt_hint;
     $('connection').textContent = text;
     $('connection').className = text === 'MQTT verbunden' ? '' : 'bad';
     $('last').textContent = state.last ? 'Letzte Meldung ' + state.last.toLocaleTimeString('de-DE') : '';
