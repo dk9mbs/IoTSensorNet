@@ -417,6 +417,7 @@ CREATE TABLE IF NOT EXISTS iot_datapoint(
     actual_value varchar(50) NULL COMMENT 'Actual value, written only by the device',
     actual_on datetime NULL,
     last_event varchar(50) NULL COMMENT 'Only button: last event, e.g. single_push',
+    last_packet_id smallint NULL COMMENT 'Only BTHome button: packet id of the last event, detects repetitions',
     ack_state varchar(10) NULL COMMENT 'ack, pending, nack, empty without target value',
     ack_on datetime NULL,
     is_enabled smallint NOT NULL DEFAULT '-1',
@@ -446,6 +447,7 @@ ALTER TABLE iot_datapoint DROP INDEX IF EXISTS unique_key_iot_datapoint_device;
 
 /* Shelly origin chosen from iot_device_channel (plugin iot_datapoint_channel) */
 ALTER TABLE iot_datapoint ADD COLUMN IF NOT EXISTS device_channel_id int NULL COMMENT 'Origin Shelly: references iot_device_channel, sets device_id and channel' AFTER channel;
+ALTER TABLE iot_datapoint ADD COLUMN IF NOT EXISTS last_packet_id smallint NULL COMMENT 'Only BTHome button: packet id of the last event, detects repetitions' AFTER last_event;
 ALTER TABLE iot_datapoint ADD CONSTRAINT fk_iot_datapoint_device_channel_id FOREIGN KEY IF NOT EXISTS (device_channel_id) REFERENCES iot_device_channel (id);
 
 /* Origin own plugin (docs/smarthome-datapoint-rule.md, 4.1, 6.2) */
@@ -1064,6 +1066,7 @@ call api_proc_create_table_field_instance(10033,1000, 'target_on','Sollwert von'
 call api_proc_create_table_field_instance(10033,1100, 'actual_value','Istwert','string',1,'{"disabled": true}', @out_value);
 call api_proc_create_table_field_instance(10033,1200, 'actual_on','Istwert von','datetime',9,'{"disabled": true}', @out_value);
 call api_proc_create_table_field_instance(10033,1300, 'last_event','Letztes Ereignis','string',1,'{"disabled": true}', @out_value);
+call api_proc_create_table_field_instance(10033,1310, 'last_packet_id','Paket-ID (BTHome)','int',1,'{"disabled": true}', @out_value);
 call api_proc_create_table_field_instance(10033,1400, 'ack_state','Bestätigung','string',1,'{"disabled": true}', @out_value);
 call api_proc_create_table_field_instance(10033,1500, 'ack_on','Bestätigung von','datetime',9,'{"disabled": true}', @out_value);
 call api_proc_create_table_field_instance(10033,1600, 'is_enabled','Aktiv','int',19,'{"disabled": false}', @out_value);

@@ -24,11 +24,13 @@ SHELLY_SRC="iot_restapi/shelly/status"
 ORIGIN_FIELDS=['device_id', 'channel', 'sensor_id', 'iob_state']
 
 FIELDS=['id', 'name', 'capability', 'device_id', 'channel', 'sensor_id', 'iob_state', 'action',
-    'target_value', 'actual_value', 'last_event', 'ack_state', 'is_enabled']
+    'target_value', 'actual_value', 'actual_on', 'last_event', 'last_packet_id', 'ack_state', 'is_enabled']
 
 # actions a datapoint may call to send (field action)
 SEND_ACTION_PREFIX="iot_send_"
 SWITCH_VALUES=('on', 'off')
+# BTHome: how long a packet id is compared with the one of the last event
+PACKET_REPEAT_SEC=60
 CONTACT_VALUES={"1": "open", "0": "closed"}
 
 class SendError(Exception):
@@ -200,15 +202,40 @@ def set_actual(api, origin, value):
 
 #
 # Writes the event of a button (last_event, actual_on), always, also the
-# same event twice: every event triggers the rules.
+# same event twice: every event triggers the rules. With packet_id (BTHome)
+# repetitions of a packet are dropped, returns False then.
 #
-def set_event(api, origin, event):
+def set_event(api, origin, event, packet_id=None):
     datapoint=read_by_origin(api, origin, button=True)
     if datapoint==None or not is_active(datapoint):
         return False
 
-    _update(api, datapoint['id'], {"last_event": str(event), "actual_on": datetime.datetime.now()})
+    now=datetime.datetime.now()
+    values={"last_event": str(event), "actual_on": now}
+    if packet_id!=None:
+        if _is_known_packet(datapoint, packet_id, now):
+            return False
+        values['last_packet_id']=packet_id
+
+    _update(api, datapoint['id'], values)
     return True
+
+#
+# True if the packet is the one of the last event or an older one (a second
+# receiver may be late). The id counts from 0 to 255 and starts again, so it
+# is only compared for PACKET_REPEAT_SEC.
+#
+def _is_known_packet(datapoint, packet_id, now):
+    last_id, last_on=datapoint['last_packet_id'], datapoint['actual_on']
+    if last_id in (None, "") or last_on in (None, ""):
+        return False
+    if not isinstance(last_on, datetime.datetime):
+        last_on=datetime.datetime.fromisoformat(str(last_on))
+    if abs((now-last_on).total_seconds())>=PACKET_REPEAT_SEC:
+        return False
+
+    ahead=(packet_id-int(last_id))%256
+    return ahead==0 or ahead>=128
 
 #
 # Sets the target value of a datapoint (UI, rules). The command to the device

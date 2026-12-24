@@ -24,8 +24,12 @@ class TestBTHomeDecoder(unittest.TestCase):
         self.assertEqual(bthome.decode("44000a016405803e002101"),
             {"packet_id": 10, "battery": 100, "illuminance": 160.0, "motion": 1})
 
-    def test_button_and_dimmer_are_skipped(self):
-        self.assertEqual(bthome.decode("4401643a013c002101"), {"battery": 100, "motion": 1})
+    def test_buttons_of_wall_switch(self):
+        # real packet of a Shelly BLU Wall Switch 4, third button held
+        self.assertEqual(bthome.decode("4400aa01643a003a003afe3a00"),
+            {"packet_id": 170, "battery": 100, "buttons": [0, 0, 254, 0]})
+
+    def test_dimmer_is_skipped(self):
         self.assertEqual(bthome.decode("443c000164"), {"battery": 100})
         self.assertEqual(bthome.decode("443c01050164"), {"battery": 100})
 
