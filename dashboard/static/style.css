@@ -1,9 +1,11 @@
 :root{--ground:#12181f;--panel:#1b242e;--line:#2c3947;--text:#e8edf2;--muted:#a9b8c6;--idle:#8496a8;--on:#ffc24b;--pending:#8fcbff;--nack:#ff9a78}
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;padding:24px clamp(16px,3vw,40px) 40px;background:var(--ground);color:var(--text);font:16px/1.4 "IBM Plex Sans",system-ui,sans-serif;display:flex;flex-direction:column;gap:24px}
-h1,h2,p{margin:0}h1{font-size:28px;font-weight:600}h2{font-size:18px;font-weight:600}
+h1,h2,p{margin:0}h2{font-size:18px;font-weight:600}
 button{font:inherit;color:inherit;cursor:pointer}
 button:focus-visible{outline:2px solid var(--pending);outline-offset:2px}
+/* the title is only for screen readers */
+h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px}
 .connection{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14px;color:var(--muted)}
 .bad{color:var(--nack)}
@@ -46,8 +48,8 @@ aside{flex:1 1 320px}
 #feed{margin-top:8px}
 /* Phone: one line of rooms to swipe, the summary of a single room shows only problems */
 @media (max-width:760px){
-body{padding-top:12px;gap:12px}
-h1{font-size:22px}
+body{padding-top:8px;gap:12px}
+.connection{width:100%;justify-content:space-between;margin-bottom:-10px;font-size:13px}
 .roombar{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;margin:0 -16px;padding:8px 16px}
 .roombar::-webkit-scrollbar{display:none}
 .summary{gap:12px 28px;padding:14px 18px}
@@ -57,10 +59,9 @@ h1{font-size:22px}
 }
 /* Tablet and notebook: lamps as tiles from left to right, rooms side by side */
 @media (min-width:761px){
-/* no title: rooms and connection share the first line */
+/* rooms and connection share the first line */
 body{display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start;gap:10px 20px;padding-top:6px}
 header{display:contents}
-h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .connection{grid-area:1/2;flex-direction:column;gap:0;max-width:260px;padding-top:12px;text-align:right}
 .roombar{grid-area:1/1;gap:6px}
 .roombar button{padding:0 10px;font-size:15px}
