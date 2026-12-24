@@ -17,7 +17,7 @@ Der API-Key und der MQTT-Benutzer bleiben auf dem Server. Der Broker braucht des
 - Oben wählt man einen Raum oder mit EG, OG … eine ganze Etage, der Browser merkt sich die Auswahl. „Protokoll“ am Ende zeigt die letzten 100 Schaltbefehle, Rückmeldungen und Tastendrücke seit dem Start der App. Auf dem Smartphone ist das eine Zeile zum Wischen. Dort zeigt die Kopfzeile bei einer Auswahl nur noch Probleme (z. B. Alarm oder fehlende Bestätigung).
 - Ab 761 Pixel Breite (Tablet, Notebook) stehen die Lampen als Kacheln von links nach rechts, kleine Räume nebeneinander.
 - Jeder aktive Datenpunkt mit der Fähigkeit `switch` erscheint von selbst in seinem Raum, ohne Raum unter „Ohne Raum“.
-- Fenster- und Türkontakte sind die Datenpunkte mit Fähigkeit `contact`. Sie werden nur angezeigt, `open` ist farbig hervorgehoben. Steht „Tür“ oder „Tor“ im Namen, erscheint das Symbol einer Tür, sonst das eines Fensters.
+- Fenster- und Türkontakte sind die Datenpunkte mit Fähigkeit `contact`. Sie werden nur angezeigt, `open` ist farbig hervorgehoben. Steht „Tür“ oder „Tor“ im Namen, erscheint das Symbol einer Tür, sonst das eines Fensters. Der Hausstatus nennt, wie viele offen sind und wie viele noch nichts gemeldet haben.
 - Thermostate werden nur angezeigt. Erkannt werden sie an der Sensor-ID (`TRV_…_CURRENT`, `_TARGET`, `_BATTERY`), der Raum kommt aus `iot_sensor.room_id`.
 - Rauchmelder werden an `…_smokealarm`, `_smokefault`, `_battery`, `_lifeend` und `_online` erkannt. „Kein Alarm“ steht nur da, wenn jeder Melder online ist und sich in den letzten 120 Minuten gemeldet hat (`smoke_max_age_min`). Die Anzeige ersetzt keinen Rauchmelder und verschickt keinen Alarm.
 

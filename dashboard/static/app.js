@@ -75,13 +75,25 @@
     return [`${all.length} online, kein Alarm`, false];
   };
 
+  // null without any contact. One that has not reported yet is not counted as closed
+  const contactText = () => {
+    const all = [...state.datapoints.values()].filter((d) => d.capability === 'contact');
+    if (!all.length) return null;
+    const open = all.filter((d) => d.actual_value === 'open').length;
+    const unknown = all.filter((d) => !d.actual_value).length;
+    if (!open && !unknown) return 'Alle geschlossen';
+    return [open && `${open} von ${all.length} offen`, unknown && `${unknown} ohne Meldung`].filter(Boolean).join(', ');
+  };
+
   const renderSummary = () => {
     const item = (label, text, bad) => el('div', bad ? 'problem' : '', el('span', 'muted', label), el('strong', bad ? 'bad' : '', text));
     const lamps = [...state.datapoints.values()].filter((d) => d.capability === 'switch');
     const nack = lamps.filter((d) => d.ack_state === 'nack').length;
     const [smoke, bad] = smokeText();
+    const contacts = contactText();
     $('summary').replaceChildren(
       item('Rauchmelder', smoke, bad),
+      ...(contacts ? [item('Fenster und Türen', contacts)] : []),
       item('Eingeschaltet', `${lamps.filter((d) => d.actual_value === 'on').length} von ${lamps.length}`),
       item('Ohne Bestätigung', String(nack), nack > 0),
       ...layout.header.map((h) => item(h.label, h.sensors.map((id) => show(state.sensors.get(id))).join(' bei ')))
