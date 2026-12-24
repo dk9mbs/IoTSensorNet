@@ -29,6 +29,7 @@ FIELDS=['id', 'name', 'capability', 'device_id', 'channel', 'sensor_id', 'iob_st
 # actions a datapoint may call to send (field action)
 SEND_ACTION_PREFIX="iot_send_"
 SWITCH_VALUES=('on', 'off')
+CONTACT_VALUES={"1": "open", "0": "closed"}
 
 class SendError(Exception):
     pass
@@ -188,6 +189,9 @@ def set_actual(api, origin, value):
         return False
 
     value=normalize_value(value)
+    # measured values are numbers (e.g. BTHome window, 1 = open)
+    if "sensor_id" in origin and datapoint['capability']=="contact":
+        value=CONTACT_VALUES.get(value, value)
     if datapoint['actual_value']==value:
         return False
 

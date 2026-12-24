@@ -375,8 +375,9 @@ Die Herkunft bestimmt, wer den Istwert schreibt. Alle nutzen dafür das neue Hil
 | Herkunft | Wer ruft | Änderung |
 |---|---|---|
 | Shelly-Kanal und Shelly-Taster | neu: `iot_datapoint_shelly` (`iot_shelly_events` / `mqtt_message` / `after`), läuft neben `iot_plugin_shelly_notify_status`, das unverändert bleibt | `NotifyStatus` und `NotifyFullStatus`: für jedes `switch:<n>` mit `output` `set_actual(src, n, on/off)`. Fehlt `output` (Teilmeldung, z. B. nur Leistung), nichts tun. `NotifyEvent`: für jedes Ereignis mit `component` = `input:<n>` `set_event(src, n, event)` |
-| Messwert | `iot_setlast_value` (`iot_sensor_data` / `insert` / `before`, bleibt) | ruft nach dem Setzen von `iot_sensor.last_value` zusätzlich `set_actual(sensor_id, wert)` |
+| Messwert | `iot_setlast_value` (`iot_sensor_data` / `insert` / `before`, bleibt) | ruft nach dem Setzen von `iot_sensor.last_value` zusätzlich `set_actual(sensor_id, wert)`. Hat der Datenpunkt die Fähigkeit `contact`, wird aus `1` `open` und aus `0` `closed` |
 | X-Sense | neu: `iot_plugin_xsense_sensor` (`iot_xsense` / `mqtt_message` / `after`) | schreibt keinen Datenpunkt selbst: `…/state` wird ein Messwert in `iot_sensor_data`, der Weg in den Datenpunkt läuft über `iot_setlast_value` (Zeile Messwert). `…/config` legt Sensor und Datenpunkt an, falls sie fehlen (6.1.1) |
+| BTHome (Shelly BLU) | neu: `iot_plugin_shelly_bthome` (`iot_shelly_bthome` / `mqtt_message` / `after`) | schreibt keinen Datenpunkt selbst: jeder Wert wird ein Messwert in `iot_sensor_data`, weiter wie Zeile Messwert (6.1.2) |
 | ioBroker | neu: `iot_datapoint_iob` (`iot_iob` / `mqtt_message` / `after`) | leitet aus dem Topic die State-ID ab, liest die Payload als JSON (3.3), übergeht sie bei `ack` ≠ `true` oder ohne `val`, rechnet `val` um (`true`/`false` → `on`/`off`, Zahlen unverändert) und ruft `set_actual(iob_state, wert)` |
 
 `src` ist die Kennung des Shellys in der Meldung und entspricht `iot_device.id`.
@@ -387,6 +388,7 @@ Neue Einträge in `api_mqtt_message_bus` (`install.sql`, `broker_id=smarthome`):
 |---|---|---|---|
 | offen | `iob/#` | `^iob/.+$` ohne `/set` am Ende | `iot_iob/` |
 | 100000006 | `homeassistant/binary_sensor/#` | `^homeassistant/binary_sensor/SBS50[^/]*/[^/]+/(state\|config)$` | `iot_xsense/` |
+| 100000007 | `+/events/ble` | `^[^/]+/events/ble$` | `iot_shelly_bthome/` |
 
 Die Regex für X-Sense lässt nur Topics der Basis durch. Ein anderes Gerät mit Home-Assistant-MQTT am selben Broker landet nicht im X-Sense-Plugin.
 
@@ -429,6 +431,39 @@ Ein unbekannter Wert wird protokolliert und übergangen. Fehlt der Sensor in `io
 - Die Konfiguration ist retained und kommt bei jedem Start von `msgservice` erneut. Weil nur Fehlendes angelegt wird, entstehen keine doppelten Zeilen.
 - Einen Datenpunkt, den man nicht braucht, setzt man auf `is_enabled=0`, man löscht ihn nicht. Gelöscht würde er beim nächsten Start neu angelegt.
 - Regeln lösen auf `trigger_value` `1` aus, z. B. „Rauch Flur = `1` → Licht Flur `on`“.
+
+#### 6.1.2 BTHome: Shelly-BLU-Geräte (Thermometer, Fensterkontakt, Bewegungsmelder)
+
+BLU-Geräte senden per Bluetooth im Format [BTHome v2](https://bthome.io/format/). Ein Shelly in Reichweite empfängt sie mit dem BLE-Script des ioBroker-Shelly-Adapters und schickt die Rohdaten an den internen Mosquitto. ioBroker selbst ist dafür nicht nötig:
+
+```
+<Präfix des Shellys>/events/ble
+{"scriptVersion": "1.2", "src": "<Präfix>", "srcBle": {"type": "SBDW-002C", "mac": "…", "rssi": -60}, "payload": "<Hex>"}
+
+→ iot_plugin_shelly_bthome (dekodiert mit iot_lib_bthome) → iot_sensor_data (insert)
+→ iot_sensor_routing → iot_setlast_value → iot_datapoint → Regeln
+```
+
+Jeder Wert bekommt die externe Sensor-ID `<mac>.<Endung>` (MAC klein geschrieben):
+
+| Endung | Wert |
+|---|---|
+| `temp`, `hum` | Temperatur in °C, Feuchte in %, gleiche IDs wie bei `iot_plugin_shelly_ble_sensor`, vorhandene Routings gelten weiter |
+| `battery` | Batterie in % |
+| `lux`, `pressure` | Helligkeit in lx, Luftdruck in hPa |
+| `window`, `door`, `opening` | `1` = offen, `0` = geschlossen |
+| `motion` | `1` = Bewegung, `0` = keine |
+
+**Neues Gerät einrichten:**
+
+1. Gerät einmal auslösen. In `iot_sensor_routing` erscheint je Wert eine Zeile mit Status `New`, die Beschreibung nennt Gerätetyp und Shelly.
+2. `iot_sensor` anlegen und in der Routing-Zeile als `internal_sensor_id` eintragen, Status `Active`. Werte, die man nicht braucht, bleiben auf `New`.
+3. Bei Bedarf einen Datenpunkt mit Herkunft `sensor_id` anlegen: Fensterkontakt mit Fähigkeit `contact` (`open`/`closed`), Bewegungsmelder und Messwerte mit `sensor` (Bewegung: `trigger_value` `1`).
+
+- Werte ohne zugeordneten Sensor übergeht das Plugin still. Anders als beim direkten Einfügen in `iot_sensor_data` entsteht nicht bei jeder Meldung ein Eintrag in `iot_log`.
+- **Wiederholungen:** Ein BLU-Gerät sendet jedes Paket mehrfach, und mehrere Shellys können es empfangen. Derselbe Wert innerhalb von 20 Sekunden (`REPEAT_SEC`) wird verworfen, ein geänderter Wert läuft immer sofort durch.
+- Verschlüsselte Geräte werden übergangen. Taster, Drehwinkel und weitere BTHome-Objekte werden überlesen, aber nicht ausgewertet.
+- Während der Umstellung sollte ioBroker dieselben Sensoren nicht weiter an die restapi liefern, sonst kommt jeder Wert doppelt.
 
 ### 6.2 Plugins an `iot_datapoint`
 
