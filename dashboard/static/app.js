@@ -1,10 +1,10 @@
 'use strict';
 (() => {
   const FLOORS = ['EG', 'OG', 'DG', 'KG', 'AUSSEN'];
-  const FEED_SIZE = 12;
+  const FEED_SIZE = 100;
   const layout = JSON.parse(document.body.dataset.layout);
   const $ = (id) => document.getElementById(id);
-  const state = { rooms: [], datapoints: new Map(), sensors: new Map(), feed: [], status: {}, connected: false, room: null, last: null, errors: new Map() };
+  const state = { rooms: [], datapoints: new Map(), sensors: new Map(), feed: [], status: {}, connected: false, view: null, last: null, errors: new Map() };
 
   const el = (tag, className, ...children) => {
     const node = document.createElement(tag);
@@ -140,10 +140,14 @@
       card.style.setProperty('--n', Math.max(1, items.length));
       shown.push({ room, key: String(room.id), card });
     }
-    // Before the first data the selected room is not known yet
-    const selected = shown.some((s) => s.key === state.room) ? state.room : null;
-    document.body.classList.toggle('one-room', selected !== null);
-    $('rooms').replaceChildren(...shown.filter((s) => selected === null || s.key === selected).map((s) => s.card));
+    // Selection: null = all, room id, 'floor:<id>' or 'log'. Before the first
+    // data a selected room is not known yet.
+    const matches = (entry, selection) => entry.key === selection || 'floor:' + entry.room.floor === selection;
+    const selected = state.view === 'log' || shown.some((s) => matches(s, state.view)) ? state.view : null;
+    document.body.classList.toggle('filtered', selected !== null);
+    $('rooms').hidden = selected === 'log';
+    $('log').hidden = selected !== 'log';
+    $('rooms').replaceChildren(...shown.filter((s) => selected === null || matches(s, selected)).map((s) => s.card));
     if (focused) { const again = $('rooms').querySelector(`[data-id="${focused}"]`); if (again) again.focus(); }
 
     renderRoomBar(shown.map((s) => s.room), selected);
@@ -156,28 +160,39 @@
     const rebuilt = bar.dataset.key !== key;
     if (rebuilt) {
       bar.dataset.key = key;
-      const button = (id, label) => {
+      const button = (view, label) => {
         const node = el('button', '', label);
         node.type = 'button';
-        node.dataset.room = id;
-        node.addEventListener('click', () => selectRoom(id));
+        node.dataset.view = view;
+        node.addEventListener('click', () => selectView(view));
         return node;
       };
+      const group = (...children) => el('div', '', ...children);
       const nodes = [button('', 'Alle')];
-      let floor = null;
+      let floor = '';
       for (const room of rooms) {
-        if (room.floor && room.floor !== floor) {
-          floor = room.floor;
-          // Floor and first room stay together in one line
-          nodes.push(el('div', '', el('span', '', floor.length <= 2 ? floor : room.floor_name), button(String(room.id), room.name)));
+        const node = button(String(room.id), room.name);
+        if (room.floor === floor) {
+          nodes.push(node);
+          continue;
+        }
+        // The floor shows all its rooms, it stays in one line with the first one
+        floor = room.floor;
+        if (floor) {
+          const all = button('floor:' + floor, floor.length <= 2 ? floor : room.floor_name);
+          all.className = 'floor';
+          all.title = room.floor_name + ', alle Räume';
+          all.setAttribute('aria-label', all.title);
+          nodes.push(group(all, node));
         } else {
-          nodes.push(button(String(room.id), room.name));
+          nodes.push(group(node));
         }
       }
+      nodes.push(group(button('log', 'Protokoll')));
       bar.replaceChildren(...nodes);
     }
     for (const node of bar.querySelectorAll('button')) {
-      const active = node.dataset.room === (selected || '');
+      const active = node.dataset.view === (selected || '');
       if (active && (rebuilt || node.getAttribute('aria-pressed') !== 'true')) {
         bar.scrollTo({ left: node.offsetLeft - (bar.clientWidth - node.offsetWidth) / 2 });
       }
@@ -185,17 +200,23 @@
     }
   };
 
-  // The selected room is kept in the browser
-  const selectRoom = (id) => {
-    state.room = id || null;
-    try { localStorage.setItem('room', id); } catch (error) { /* not allowed */ }
+  // The selected room or floor is kept in the browser, the log is not
+  const selectView = (view) => {
+    state.view = view || null;
+    try { if (view !== 'log') localStorage.setItem('room', view); } catch (error) { /* not allowed */ }
     window.scrollTo({ top: 0 });
     render();
   };
 
+  const logTime = (iso) => {
+    const date = new Date(iso);
+    const day = date.toDateString() === new Date().toDateString() ? '' : date.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' ';
+    return day + date.toLocaleTimeString('de-DE');
+  };
+
   const renderFeed = () => {
-    const entries = state.feed.slice(0, FEED_SIZE).map((e) => el('div', 'feed',
-      el('div', 'feed-head', el('span', 'name', e.name), el('span', 'muted', new Date(e.on).toLocaleTimeString('de-DE'))),
+    const entries = state.feed.map((e) => el('div', 'feed',
+      el('div', 'feed-head', el('span', 'name', e.name), el('span', 'muted', logTime(e.on))),
       el('div', 'note k-' + e.kind, e.text), el('code', '', e.source)));
     $('feed').replaceChildren(...(entries.length ? entries : [el('p', 'muted', 'Noch keine Meldung seit dem Start')]));
   };
@@ -211,26 +232,20 @@
     $('last').textContent = state.last ? 'Letzte Meldung ' + state.last.toLocaleTimeString('de-DE') : '';
   };
 
-  try { state.room = localStorage.getItem('room') || null; } catch (error) { /* not allowed */ }
+  try { state.view = localStorage.getItem('room') || null; } catch (error) { /* not allowed */ }
 
-  // Wide screens: the messages end at the lower edge of the window
-  const fitFeed = () => {
-    const aside = document.querySelector('aside');
-    const beside = getComputedStyle(aside).position === 'sticky';
-    const top = window.scrollY + (beside ? aside.parentElement.getBoundingClientRect().top : $('rooms').getBoundingClientRect().bottom + 16);
-    const free = window.innerHeight - top - 16;
-    // Below many rooms the page scrolls anyway, then a fixed part of the window
-    const height = free >= 200 ? free : Math.max(200, window.innerHeight * 0.4);
-    aside.style.setProperty('--feed-height', Math.floor(height) + 'px');
-    aside.style.setProperty('--bar-height', $('roombar').offsetHeight + 'px');
+  // Wide screens: the log ends at the lower edge of the window and scrolls itself
+  const fitLog = () => {
+    const free = window.innerHeight - window.scrollY - $('log').getBoundingClientRect().top - 16;
+    $('log').style.setProperty('--log-height', Math.max(200, Math.floor(free)) + 'px');
   };
-  window.addEventListener('resize', () => fitFeed());
+  window.addEventListener('resize', fitLog);
 
   let planned = false;
   const render = () => {
     if (planned) return;
     planned = true;
-    setTimeout(() => { planned = false; renderStatus(); renderSummary(); renderRooms(); renderFeed(); fitFeed(); }, 50);
+    setTimeout(() => { planned = false; renderStatus(); renderSummary(); renderRooms(); renderFeed(); fitLog(); }, 50);
   };
 
   const send = async (id, value) => {
@@ -266,7 +281,7 @@
   on('datapoint', (data) => { state.datapoints.set(data.id, data); });
   on('datapoint_deleted', (data) => { state.datapoints.delete(data.id); }, false);
   on('sensor', (data) => { state.sensors.set(data.id, data); });
-  on('feed', (data) => { state.feed.unshift(data); state.feed.length = Math.min(state.feed.length, 30); });
+  on('feed', (data) => { state.feed.unshift(data); state.feed.length = Math.min(state.feed.length, FEED_SIZE); });
   source.onerror = () => {
     state.connected = false;
     render();
