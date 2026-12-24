@@ -1,0 +1,18 @@
+[Unit]
+Description=Smarthome-Dashboard (IoTSensorNet)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=dashboard
+WorkingDirectory=/opt/IoTSensorNet/dashboard
+ExecStart=/opt/IoTSensorNet/dashboard/.venv/bin/gunicorn --no-control-socket --workers 1 --threads 40 --graceful-timeout 5 --bind 0.0.0.0:5080 "app:create_app()"
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

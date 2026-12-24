@@ -1,0 +1,224 @@
+'use strict';
+(() => {
+  const FLOORS = ['EG', 'OG', 'DG', 'KG', 'AUSSEN'];
+  const FEED_SIZE = 12;
+  const layout = JSON.parse(document.body.dataset.layout);
+  const $ = (id) => document.getElementById(id);
+  const state = { rooms: [], datapoints: new Map(), sensors: new Map(), feed: [], status: {}, connected: false, floor: null, last: null, errors: new Map() };
+
+  const el = (tag, className, ...children) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    node.append(...children.filter((child) => child !== null && child !== undefined));
+    return node;
+  };
+  const icon = (paths, className) => {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    if (className) svg.setAttribute('class', className);
+    for (const d of paths) {
+      const path = document.createElementNS(ns, 'path');
+      path.setAttribute('d', d);
+      svg.append(path);
+    }
+    return svg;
+  };
+  const LAMP = ['M8.5 15.5c-1.8-1.2-3-3.1-3-5.5a6.5 6.5 0 0 1 13 0c0 2.4-1.2 4.300-3 5.500V18h-7z', 'M9.500 21h5'];
+  const THERMOMETER = ['M10 13.500V5a2 2 0 0 1 4 0v8.500a4 4 0 1 1-4 0z', 'M12 9v7'];
+
+  const word = (value) => (value === 'on' ? 'an' : value === 'off' ? 'aus' : 'unbekannt');
+  const time = (iso) => {
+    if (!iso) return '';
+    const date = new Date(iso);
+    const today = date.toDateString() === new Date().toDateString();
+    return today ? date.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
+      : date.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
+  };
+  const number = (sensor) => {
+    const value = sensor && sensor.value !== null ? Number(sensor.value) : NaN;
+    return Number.isFinite(value) ? value : null;
+  };
+  const show = (sensor, digits = 1) => {
+    const value = number(sensor);
+    if (value === null) return '–';
+    const unit = (sensor.unit || '').replace('C°', '°C').replace('Bar', 'bar');
+    return value.toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits }) + ' ' + unit;
+  };
+
+  // Sensors of one device: device id -> {role: sensor}
+  const devices = (group) => {
+    const result = new Map();
+    for (const sensor of state.sensors.values()) {
+      if (sensor.group !== group) continue;
+      if (!result.has(sensor.device)) result.set(sensor.device, {});
+      result.get(sensor.device)[sensor.role] = sensor;
+    }
+    return result;
+  };
+
+  const smokeText = () => {
+    const all = [...devices('smoke').values()];
+    if (!all.length) return ['Keine Daten', true];
+    const alarms = all.filter((d) => number(d.alarm) === 1);
+    if (alarms.length) return ['ALARM: ' + alarms.map((d) => d.alarm.name).join(', '), true];
+    const limit = Date.now() - layout.smoke_max_age_min * 60000;
+    const ok = all.filter((d) => number(d.online) === 1 && number(d.alarm) === 0 && d.alarm.on && new Date(d.alarm.on) >= limit);
+    if (ok.length < all.length) return [`${all.length - ok.length} von ${all.length} ohne aktuelle Meldung`, true];
+    const faults = all.filter((d) => ['fault', 'battery', 'lifeend'].some((role) => number(d[role]) !== 0));
+    if (faults.length) return [`Kein Alarm, ${faults.length} mit Störung oder Batterie schwach`, true];
+    return [`${all.length} online, kein Alarm`, false];
+  };
+
+  const renderSummary = () => {
+    const item = (label, text, bad) => el('div', '', el('span', 'muted', label), el('strong', bad ? 'bad' : '', text));
+    const lamps = [...state.datapoints.values()].filter((d) => d.capability === 'switch');
+    const nack = lamps.filter((d) => d.ack_state === 'nack').length;
+    const [smoke, bad] = smokeText();
+    $('summary').replaceChildren(
+      item('Rauchmelder', smoke, bad),
+      item('Eingeschaltet', `${lamps.filter((d) => d.actual_value === 'on').length} von ${lamps.length}`),
+      item('Ohne Bestätigung', String(nack), nack > 0),
+      ...layout.header.map((h) => item(h.label, h.sensors.map((id) => show(state.sensors.get(id))).join(' bei ')))
+    );
+  };
+
+  const lampRow = (lamp) => {
+    const busy = lamp.ack_state === 'pending';
+    const failed = lamp.ack_state === 'nack';
+    const on = lamp.actual_value === 'on';
+    const online = state.connected && state.status.restapi;
+    let note = lamp.actual_value ? `${on ? 'An' : 'Aus'} seit ${time(lamp.actual_on)}` : 'Noch keine Rückmeldung';
+    if (busy) note = `Wartet auf Gerät, Soll ${word(lamp.target_value)}`;
+    if (failed) note = `Keine Antwort, Ist ${word(lamp.actual_value)} (${time(lamp.ack_on)})`;
+    if (state.errors.has(lamp.id)) note = state.errors.get(lamp.id);
+
+    const button = el('button', 'switch', el('span', '', el('i')));
+    button.type = 'button';
+    button.dataset.id = lamp.id;
+    button.setAttribute('role', 'switch');
+    // The switch shows the target value, the lamp the actual value
+    button.setAttribute('aria-checked', String((busy || failed ? lamp.target_value : lamp.actual_value) === 'on'));
+    button.setAttribute('aria-label', `${lamp.name} schalten`);
+    if (busy || !online) button.setAttribute('aria-disabled', 'true');
+    button.addEventListener('click', () => { if (!busy && online) send(lamp.id, on ? 'off' : 'on'); });
+
+    return el('div', 'row' + (failed || state.errors.has(lamp.id) ? ' nack' : busy ? ' pending' : '') + (online ? '' : ' offline'),
+      icon(LAMP, on ? 'is-on' : ''),
+      el('div', 'grow', el('div', 'name', lamp.name), el('div', 'note', note)), button);
+  };
+
+  const thermostatRow = (trv) => el('div', 'row', icon(THERMOMETER),
+    el('div', 'grow', el('div', 'name', 'Thermostat'), el('div', 'note', 'Batterie ' + show(trv.battery, 0))),
+    el('div', 'right', el('div', 'name', 'Soll ' + show(trv.target)), el('div', 'muted', 'Ist ' + show(trv.current))));
+
+  const renderRooms = () => {
+    const focused = document.activeElement && document.activeElement.dataset.id;
+    const thermostats = [...devices('trv').values()];
+    const cards = [];
+    const floors = new Map();
+    const rooms = [...state.rooms, { id: null, name: 'Ohne Raum', floor: null }];
+    const position = (room) => { const i = FLOORS.indexOf(room.floor); return i < 0 ? FLOORS.length : i; };
+    rooms.sort((a, b) => position(a) - position(b));
+
+    for (const room of rooms) {
+      const lamps = [...state.datapoints.values()].filter((d) => d.capability === 'switch' && d.room_id === room.id);
+      const trvs = room.id === null ? [] : thermostats.filter((t) => t.current && t.current.room_id === room.id);
+      const map = layout.rooms[String(room.id)] || {};
+      const own = state.sensors.get(map.temperature);
+      const humidity = state.sensors.get(map.humidity);
+      const temperature = own || (trvs[0] && trvs[0].current);
+      if (!lamps.length && !trvs.length && !temperature && !humidity) continue;
+      if (room.floor) floors.set(room.floor, room.floor_name || room.floor);
+      if (state.floor && room.floor !== state.floor) continue;
+
+      lamps.sort((a, b) => a.name.localeCompare(b.name, 'de'));
+      const climate = [humidity && 'Feuchte ' + show(humidity, 0), !own && temperature && 'Temperatur vom Thermostat'].filter(Boolean).join(', ');
+      cards.push(el('section', 'panel room',
+        el('div', 'room-head', el('h2', '', room.name), temperature ? el('strong', '', show(temperature)) : null),
+        el('div', 'muted climate', climate), ...trvs.map(thermostatRow), ...lamps.map(lampRow)));
+    }
+    $('rooms').replaceChildren(...cards);
+    if (focused) { const again = $('rooms').querySelector(`[data-id="${focused}"]`); if (again) again.focus(); }
+
+    const key = JSON.stringify([...floors, state.floor]);
+    if ($('floors').dataset.key !== key) {
+      $('floors').dataset.key = key;
+      $('floors').replaceChildren(...[[null, 'Alle'], ...floors].map(([id, label]) => {
+        const button = el('button', '', label);
+        button.type = 'button';
+        button.setAttribute('aria-pressed', String(state.floor === id));
+        button.addEventListener('click', () => { state.floor = id; render(); });
+        return button;
+      }));
+    }
+  };
+
+  const renderFeed = () => {
+    const entries = state.feed.slice(0, FEED_SIZE).map((e) => el('div', 'feed',
+      el('div', 'feed-head', el('span', 'name', e.name), el('span', 'muted', new Date(e.on).toLocaleTimeString('de-DE'))),
+      el('div', 'note k-' + e.kind, e.text), el('code', '', e.source)));
+    $('feed').replaceChildren(...(entries.length ? entries : [el('p', 'muted', 'Noch keine Meldung seit dem Start')]));
+  };
+
+  const renderStatus = () => {
+    let text = 'MQTT verbunden';
+    if (!state.connected) text = 'Keine Verbindung zum Dashboard, Anzeige ist veraltet';
+    else if (!state.status.restapi) text = state.status.loaded ? 'restapi nicht erreichbar' : 'Daten werden geladen';
+    else if (!state.status.mqtt) text = 'MQTT getrennt, Rückmeldungen verzögert';
+    $('connection').textContent = text;
+    $('connection').className = text === 'MQTT verbunden' ? '' : 'bad';
+    $('last').textContent = state.last ? 'Letzte Meldung ' + state.last.toLocaleTimeString('de-DE') : '';
+  };
+
+  let planned = false;
+  const render = () => {
+    if (planned) return;
+    planned = true;
+    setTimeout(() => { planned = false; renderStatus(); renderSummary(); renderRooms(); renderFeed(); }, 50);
+  };
+
+  const send = async (id, value) => {
+    state.errors.delete(id);
+    try {
+      const response = await fetch(document.body.dataset.set.replace(/0$/, id), {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dashboard': '1' }, body: JSON.stringify({ value })
+      });
+      if (!response.ok) throw new Error();
+    } catch (error) {
+      state.errors.set(id, 'Befehl nicht angenommen');
+      setTimeout(() => { state.errors.delete(id); render(); }, 8000);
+    }
+    render();
+  };
+
+  const source = new EventSource(document.body.dataset.stream);
+  const on = (name, handler, live = true) => source.addEventListener(name, (event) => {
+    handler(JSON.parse(event.data));
+    if (live) state.last = new Date();
+    render();
+  });
+  on('snapshot', (data) => {
+    state.connected = true;
+    state.status = data.status;
+    state.rooms = data.rooms;
+    state.datapoints = new Map(data.datapoints.map((d) => [d.id, d]));
+    state.sensors = new Map(data.sensors.map((s) => [s.id, s]));
+    state.feed = data.feed;
+  }, false);
+  on('status', (data) => { state.status = data; }, false);
+  on('rooms', (data) => { state.rooms = data; }, false);
+  on('datapoint', (data) => { state.datapoints.set(data.id, data); });
+  on('datapoint_deleted', (data) => { state.datapoints.delete(data.id); }, false);
+  on('sensor', (data) => { state.sensors.set(data.id, data); });
+  on('feed', (data) => { state.feed.unshift(data); state.feed.length = Math.min(state.feed.length, 30); });
+  source.onerror = () => {
+    state.connected = false;
+    render();
+    // After an HTTP error the browser does not try again by itself
+    if (source.readyState === EventSource.CLOSED) setTimeout(() => location.reload(), 10000);
+  };
+  setInterval(render, 60000);
+  render();
+})();
