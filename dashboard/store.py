@@ -23,7 +23,8 @@ class Store(object):
         self._sensors={}
         self._changed={}
         self._feed=collections.deque(maxlen=FEED_SIZE)
-        self._status={"mqtt": False, "restapi": False, "loaded": False}
+        self._status={"mqtt": False, "restapi": False, "loaded": False, "mqtt_hint": None}
+        self._state_message_on=None
         self._clients=set()
 
     # --- streams ---
@@ -111,6 +112,9 @@ class Store(object):
             datapoint={name: state.get(name) for name in DATAPOINT_FIELDS}
             old=self._datapoints.get(datapoint['id'])
             self._changed[("datapoint", datapoint['id'])]=time.monotonic()
+            if not retained:
+                self._state_message_on=time.monotonic()
+                self.set_status("mqtt_hint", None)
 
             if state.get('is_enabled') is False:
                 self._drop_datapoint(datapoint['id'])
@@ -122,10 +126,32 @@ class Store(object):
                     datapoint['room_id']=room['id']
             self._put_datapoint(datapoint)
 
-            if not retained and datapoint['capability']=='switch':
-                if old==None or any(old[name]!=datapoint[name] for name in ['actual_value', 'target_value', 'ack_state']):
-                    text, kind=describe(datapoint)
-                    self.add_feed(datapoint['name'], text, topic, kind)
+            if not retained:
+                self._feed_change(old, datapoint, topic)
+
+    # Datapoint read by REST after a command (Watcher), started like in load().
+    # Returns True if it brought something new.
+    def datapoint_read(self, datapoint, source, started):
+        with self._lock:
+            old=self._datapoints.get(datapoint['id'])
+            if old==None or old==datapoint or self._changed.get(("datapoint", datapoint['id']), -1)>=started:
+                return False
+            self._changed[("datapoint", datapoint['id'])]=time.monotonic()
+            self._put_datapoint(datapoint)
+            self._feed_change(old, datapoint, source)
+            return True
+
+    # Has a live state message come by MQTT since then (time.monotonic())?
+    def state_message_since(self, since):
+        with self._lock:
+            return self._state_message_on!=None and self._state_message_on>=since
+
+    def _feed_change(self, old, datapoint, source):
+        if datapoint['capability']!='switch':
+            return
+        if old==None or any(old[name]!=datapoint[name] for name in ['actual_value', 'target_value', 'ack_state']):
+            text, kind=describe(datapoint)
+            self.add_feed(datapoint['name'], text, source, kind)
 
     def datapoint_deleted(self, datapoint_id):
         with self._lock:

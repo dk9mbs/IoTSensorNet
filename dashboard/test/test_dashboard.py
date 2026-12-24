@@ -4,6 +4,7 @@
 import json
 import os
 import sys
+import threading
 import time
 import unittest
 
@@ -11,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app import create_app
 from mqtt_listener import MqttListener
-from restapi_client import RestApiClient, RestApiError, sensor_role
+from restapi_client import RestApiError, Watcher, sensor_role
 from store import Store
 
 PREFIX="restapi/home/solution/iot/event/"
@@ -36,6 +37,12 @@ class FakeClient(object):
     def __init__(self):
         self.calls=[]
         self.fail=False
+
+    def watch(self, datapoint_id, started):
+        self.watched=datapoint_id
+
+    def read_datapoint(self, datapoint_id):
+        return self.answers.pop(0) if len(self.answers)>1 else self.answers[0]
 
     def set_target(self, datapoint_id, value):
         if self.fail:
@@ -98,6 +105,43 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(sensor_role("LABTEMP02"), (None, None, None))
 
 
+class WatcherTest(unittest.TestCase):
+    def setUp(self):
+        self.store=Store()
+        self.store.load(ROOMS, [lamp()], [], time.monotonic())
+        self.listener=MqttListener({}, "home", self.store)
+        self.client=FakeClient()
+        self.client.answers=[lamp(target_value="on", ack_state="pending"), lamp(target_value="on", actual_value="on")]
+        self.watcher=Watcher(self.client, self.store, self.listener.hint)
+        self.watcher.INTERVALS=[]
+        self.watcher.INTERVAL_SEC=0.01
+        self.watcher.MQTT_GRACE_SEC=0.01
+
+    def run_watcher(self):
+        started=time.monotonic()
+        self.watcher._latest[62]=started
+        self.watcher._run(62, started)
+
+    def test_feedback_without_mqtt(self):
+        self.listener.handle("restapi/dev/solution/iot/event/iot_datapoint/state/62", message(actual_value="x"), True)
+        self.run_watcher()
+        self.assertEqual(self.store.get_datapoint(62)['actual_value'], "on")
+        self.assertEqual([entry['kind'] for entry in self.store.snapshot()['feed']], ["ack", "pending"])
+        self.assertIn("„dev“", self.store.snapshot()['status']['mqtt_hint'])
+        self.listener.handle(PREFIX+"iot_datapoint/state/62", message(target_value="on", actual_value="on"), False)
+        self.assertIsNone(self.store.snapshot()['status']['mqtt_hint'])
+        self.assertEqual(len(self.store.snapshot()['feed']), 2)
+
+    def test_no_hint_if_mqtt_works(self):
+        self.client.answers=self.client.answers[1:]
+        self.watcher.INTERVAL_SEC=0.05
+        timer=threading.Timer(0.01, self.listener.handle, (PREFIX+"iot_datapoint/state/62", message(target_value="on", actual_value="on"), False))
+        timer.start()
+        self.run_watcher()
+        self.assertIsNone(self.store.snapshot()['status']['mqtt_hint'])
+        self.assertEqual(len(self.store.snapshot()['feed']), 1)
+
+
 class AppTest(unittest.TestCase):
     def setUp(self):
         with open(os.path.join(os.path.dirname(__file__), "..", "config.example.json"), encoding="utf-8") as file:
@@ -105,7 +149,7 @@ class AppTest(unittest.TestCase):
         self.store=Store()
         self.store.load(ROOMS, [lamp(), lamp(id=61, capability="button")], [], time.monotonic())
         self.client=FakeClient()
-        self.http=create_app(config, start=False, store=self.store, client=self.client).test_client()
+        self.http=create_app(config, start=False, store=self.store, client=self.client, watcher=self.client).test_client()
 
     def post(self, datapoint_id=62, body=None, headers=None, **kwargs):
         return self.http.post(f"/api/datapoint/{datapoint_id}", json=body or {"value": "on"},
@@ -114,6 +158,7 @@ class AppTest(unittest.TestCase):
     def test_switch(self):
         self.assertEqual(self.post().status_code, 200)
         self.assertEqual(self.client.calls, [(62, "on")])
+        self.assertEqual(self.client.watched, 62)
 
     def test_switch_refused(self):
         self.assertEqual(self.post(headers={}).status_code, 400)

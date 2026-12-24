@@ -6,6 +6,7 @@ Eigene Flask-App für die Datenpunkte der restapi (`iot_datapoint`). Sie zeigt R
 |---|---|
 | Schalten | Browser → App → `PUT /api/v1.0/data/iot_datapoint/<id>` mit `target_value` |
 | Rückmeldungen und Taster | `restapi/<instance>/solution/iot/event/iot_datapoint/state/+` und `…/event/+` (MQTT) → App → Browser (SSE) |
+| Rückmeldung ohne MQTT | Nach jedem Befehl liest die App den Datenpunkt per REST, bis das Gerät geantwortet hat (höchstens 2 Minuten) |
 | Messwerte | `…/iot_sensor_data/insert/+` (MQTT), dazu alle 60 Sekunden `iot_sensor.last_value` per REST |
 
 Der API-Key und der MQTT-Benutzer bleiben auf dem Server. Der Broker braucht deshalb **keinen** WebSocket-Listener.
@@ -43,11 +44,23 @@ Als Dienst: `smarthome-dashboard.service.example` nach `/etc/systemd/system/smar
 
 `http://<server>:5080/healthz` antwortet mit 200, wenn restapi und MQTT verbunden sind, sonst mit 503.
 
+### „MQTT ohne Rückmeldung“ in der Kopfzeile
+
+Das Schalten klappt, aber die Meldung der restapi kam nicht über MQTT. Die Bestätigung kommt dann über REST, Taster und das Schalten von anderer Stelle erscheinen verspätet oder gar nicht. Prüfen:
+
+- `instance` in `config.json` muss `instance.id` aus der `config.py` der restapi sein. Kommen Meldungen einer anderen Instanz an, nennt die Kopfzeile sie.
+- `mqtt` muss auf den Broker des Profils `default` zeigen (`api_mqtt_broker`), nicht auf `smarthome`.
+- Der MQTT-Benutzer braucht das Leserecht auf `restapi/<instance>/solution/iot/event/#`.
+
+```bash
+mosquitto_sub -h <broker> -u <user> -P <passwort> -v -t 'restapi/+/solution/iot/event/iot_datapoint/#'
+```
+
 ## Konfiguration (`config.json`)
 
 | Schlüssel | Bedeutung |
 |---|---|
-| `instance` | Instanz-ID der restapi, Teil der Topics |
+| `instance` | Instanz-ID der restapi (`instance.id` in deren `config.py`), Teil der Topics |
 | `rooms` | je `iot_room.id` der Sensor für Temperatur und Feuchte. Ohne Eintrag kommt die Temperatur vom Thermostat |
 | `header` | weitere Werte in der Kopfzeile |
 | `allowed_networks` | Netze, die zugreifen dürfen, Vorgabe sind die privaten Netze |
