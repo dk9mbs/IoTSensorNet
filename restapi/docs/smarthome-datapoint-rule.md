@@ -158,6 +158,8 @@ Die Basis meldet jeden Rauchmelder (Modell XS01-M, im Haus 12 Stück) mit fünf 
 
 **Gerätekanal statt Eingabe** (21.12.2026): Im Formular wählt man den Shelly-Kanal aus `iot_device_channel` (`device_channel_id`), statt Gerät und Kanalnummer einzutippen. Die Liste zeigt die Kanäle nach Gerät gruppiert, z. B. „Flur EG II“ → „Kanal 2 · Stufenbeleuchtung Treppenhaus (unten)“ (Auswahl-Ansicht 10045, restapi ab der `SELECTVIEW`-Auswahlliste). Das Plugin `iot_datapoint_channel` (vor `insert`/`update`) kopiert `device_id` und `channel` des Kanals in den Datenpunkt. Die Herkunft bleibt damit `device_id` + `channel` + `capability`: Shelly-Plugin, Senden und eindeutiger Schlüssel ändern sich nicht. `device_id` und `channel` sind im Formular nur noch lesbar.
 
+**Dropdown mit Suche** (23.12.2026): Alle Auswahlfelder mit Verweis auf eine andere Tabelle verwenden in der ganzen Lösung Steuerelement 21 der restapi (`SELECTSEARCH`). Kennt die restapi es noch nicht, legt `install.sql` das normale Dropdown (2) an. Nach dem Update der restapi die Lösung dann noch einmal installieren.
+
 - Ein Kanal kann einen Taster und einen Schalter tragen (Ausnahme oben): beide Datenpunkte zeigen auf dieselbe Zeile, die Fähigkeit unterscheidet sie.
 - Ändern sich `device_id` oder `channel` eines Kanals (Gerätetausch), zieht `iot_device_channel_after_update` alle verknüpften Datenpunkte nach. Ein neuer Name des Kanals ändert nichts.
 - Ein unbekannter Kanal wird abgelehnt, ein leeres `device_channel_id` ändert nichts. Löschen eines verknüpften Kanals verhindert der Fremdschlüssel.
@@ -422,6 +424,7 @@ Ein unbekannter Wert wird protokolliert und übergangen. Fehlt der Sensor in `io
 - Der neue Datenpunkt übernimmt den letzten Wert des Sensors als Istwert, falls es schon einen gibt.
 - **Historie gedrosselt** (entschieden 20.12.2026): Neue Sensoren speichern höchstens einen Wert pro Stunde in `iot_sensor_data` (`store_max_interval_sec` = 3600, `iot_sensor_throttle`). `last_value`, der Istwert des Datenpunkts und die Regeln folgen trotzdem jeder Meldung sofort, weil `iot_setlast_value` vor der Drosselung läuft. Das gilt auch für den Sensor, den eine `…/state`-Meldung vor der Konfiguration anlegt.
 - **Watchdog** (entschieden 20.12.2026): Neue Sensoren bekommen `watchdog_warning_sec` = 7200 und `notify` = an. Der Agent `watchdog` aus dem IoT-Dashboard warnt, wenn ein Sensor 2 Stunden lang keine Meldung geschickt hat (`last_value_on`, das jede Meldung setzt, auch wenn die Historie gedrosselt ist). Das setzt voraus, dass die Basis ihre Zustände öfter als alle 2 Stunden erneut sendet.
+- **Grenzwerte** (22.12.2026): `min_value` = `max_value` = Normalwert, also `1` bei `…_online` und `0` bei allen anderen. Der aktuelle Status im IoT-Dashboard warnt dann nur bei einer Abweichung: Melder offline, Rauch, Störung, Batterie oder Lebensende. Vorhandene Sensoren ändert das Plugin nicht.
 - Ist der Name schon an einen anderen Datenpunkt vergeben, bekommt der neue Datenpunkt die ID des Sensors in eckigen Klammern angehängt.
 - Die Konfiguration ist retained und kommt bei jedem Start von `msgservice` erneut. Weil nur Fehlendes angelegt wird, entstehen keine doppelten Zeilen.
 - Einen Datenpunkt, den man nicht braucht, setzt man auf `is_enabled=0`, man löscht ihn nicht. Gelöscht würde er beim nächsten Start neu angelegt.
@@ -585,7 +588,7 @@ Nächste freie ID am 19.12.2026: 10000052.
 - Feld `action` („Sende-Aktion (iot_send_...)“) in `iot_datapoint`. Die Prüfung von Präfix und Herkunft macht `iot_datapoint_channel` (vor `insert`/`update`).
 - `api_mcp_tool`: `smarthome_set_datapoint` (Aktion `iot_datapoint_set`, `is_read_only=0`, `is_agent_default=0`, mit `output_schema`).
 - Views `default` für alle drei Tabellen. Liste der Datenpunkte mit Raum, Name, Sollwert, Istwert und Zeitpunkt. Auswahl-Ansicht 10045 für `iot_device_channel` (Gruppe Gerät, Text „Kanal n · Name“).
-- Navigation in App 10000: „Datenpunkte“, „Regeln“ und „Fähigkeiten“.
+- Navigation in App 10001 „IoT Smarthome“ (bis 23.12.2026 App 10000): „Datenpunkte“, „Regeln“ und „Fähigkeiten“, dazu „Räume“ und „Etagen“. Agenten-Einträge und „Benachrichtigungen“ stehen in App 10002 „IoT Agenten“, alles Übrige in App 10000 „IoT Einrichtung“.
 - Rechte wie bei `iot_room`.
 
 ## 8. Voraussetzungen

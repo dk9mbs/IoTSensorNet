@@ -822,11 +822,17 @@ class TestIotDatapoint(unittest.TestCase):
         self.assertEqual(sensor['store_max_interval_sec'], 3600)
         self.assertEqual(sensor['watchdog_warning_sec'], 7200)
         self.assertEqual(sensor['notify'], -1)
+        self.assertEqual((float(sensor['min_value']), float(sensor['max_value'])), (0, 0))
 
         dp=self._datapoint_of(sensor_id)
         self.assertEqual(dp['name'], f"{PREFIX} Melder(00000008) Smoke Status")
         self.assertEqual(dp['capability'], "sensor")
         self.assertEqual(dp['is_enabled'], -1)
+
+    def test_xsense_online_sensor_is_normal_at_1(self):
+        sensor_id=self._xsense_config(sensor="online", name="Online Status")
+        sensor=self._select("iot_sensor", "id", sensor_id)[0]
+        self.assertEqual((float(sensor['min_value']), float(sensor['max_value'])), (1, 1))
 
     def test_xsense_config_again_keeps_existing_rows(self):
         sensor_id=self._xsense_config()
