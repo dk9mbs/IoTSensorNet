@@ -213,11 +213,24 @@
 
   try { state.room = localStorage.getItem('room') || null; } catch (error) { /* not allowed */ }
 
+  // Wide screens: the messages end at the lower edge of the window
+  const fitFeed = () => {
+    const aside = document.querySelector('aside');
+    const beside = getComputedStyle(aside).position === 'sticky';
+    const top = window.scrollY + (beside ? aside.parentElement.getBoundingClientRect().top : $('rooms').getBoundingClientRect().bottom + 16);
+    const free = window.innerHeight - top - 16;
+    // Below many rooms the page scrolls anyway, then a fixed part of the window
+    const height = free >= 200 ? free : Math.max(200, window.innerHeight * 0.4);
+    aside.style.setProperty('--feed-height', Math.floor(height) + 'px');
+    aside.style.setProperty('--bar-height', $('roombar').offsetHeight + 'px');
+  };
+  window.addEventListener('resize', () => fitFeed());
+
   let planned = false;
   const render = () => {
     if (planned) return;
     planned = true;
-    setTimeout(() => { planned = false; renderStatus(); renderSummary(); renderRooms(); renderFeed(); }, 50);
+    setTimeout(() => { planned = false; renderStatus(); renderSummary(); renderRooms(); renderFeed(); fitFeed(); }, 50);
   };
 
   const send = async (id, value) => {

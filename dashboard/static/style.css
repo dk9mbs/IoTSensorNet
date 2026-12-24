@@ -60,7 +60,7 @@ body{padding-top:8px;gap:12px}
 /* Tablet and notebook: lamps as tiles from left to right, rooms side by side */
 @media (min-width:761px){
 /* rooms and connection share the first line */
-body{display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start;gap:10px 20px;padding-top:6px}
+body{display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start;gap:10px 20px;padding-top:6px;padding-bottom:16px}
 header{display:contents}
 .connection{grid-area:1/2;flex-direction:column;gap:0;max-width:260px;padding-top:12px;text-align:right}
 .roombar{grid-area:1/1;gap:6px}
@@ -70,6 +70,9 @@ header{display:contents}
 .summary{padding:10px 18px}
 .summary strong{font-size:18px}
 .columns{gap:16px}
+/* the messages scroll in their own box, height from fitFeed() in app.js */
+aside{display:flex;flex-direction:column;max-height:var(--feed-height,60vh);position:sticky;top:var(--bar-height,0)}
+#feed{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#526476 transparent;padding-right:8px}
 main{gap:12px;display:flex;flex-wrap:wrap;align-items:stretch}
 .room{flex:var(--n) 1 max(250px,calc(var(--n)*210px + 16px));max-width:100%;padding:12px 14px 14px}
 .items{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,198px),1fr));gap:12px}
@@ -86,5 +89,6 @@ main{gap:12px;display:flex;flex-wrap:wrap;align-items:stretch}
 @media (min-width:761px) and (max-width:1599px){
 /* messages below the rooms, side by side */
 main,aside{flex-basis:100%}
+aside{position:static}
 #feed{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:0 24px}
 }
