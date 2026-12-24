@@ -2,9 +2,15 @@ import datetime
 
 #
 # before iot_sensor_data/insert: maps the external sensor id to the internal
-# one (iot_sensor_routing). Creates a routing for unknown sensors and stops
-# the insert for disabled or unrouted sensors.
+# one (iot_sensor_routing). Creates a routing for unknown sensors and cancels
+# the insert for disabled or unrouted sensors: the caller gets no error, but
+# no value is stored with the external id.
 #
+
+# An unexpected error stops the insert too, otherwise the value would be
+# stored with the external id.
+def config():
+    return {"raise_exception": True}
 
 def _validate(params):
     if 'data' not in params:
@@ -36,7 +42,9 @@ def execute(context, plugin_context, params, api):
     else:
         if rs.get_result()['status_id']==20:
             _add_log_item(api, "Sensor disabled", f"External_sensor_id: {external_sensor_id} was disabled", 100)
-            raise Exception(f"External Sensor {external_sensor_id} is disabled!!!")
+            api.log.info(f"External sensor {external_sensor_id} is disabled, value not stored")
+            api.process.cancel()
+            return
 
         internal_sensor_id=rs.get_result()['internal_sensor_id']
 
@@ -46,7 +54,9 @@ def execute(context, plugin_context, params, api):
 
     if internal_sensor_id==None or internal_sensor_id=="":
         _add_log_item(api, "Sensor not routed", f"No routing found for external_sensor_id: {external_sensor_id} ", 100)
-        raise Exception(f"Sensor not registered: {external_sensor_id}")
+        api.log.info(f"Sensor not registered: {external_sensor_id}, value not stored")
+        api.process.cancel()
+        return
 
     params['data']['sensor_id']['value']=internal_sensor_id
 
