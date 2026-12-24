@@ -68,9 +68,37 @@ mosquitto_sub -h <broker> -u <user> -P <passwort> -v -t 'restapi/+/solution/iot/
 | `allowed_networks` | Netze, die zugreifen dürfen, Vorgabe sind die privaten Netze |
 | `allowed_hosts` | Hostnamen für den Aufruf, z. B. `smarthome.fritz.box`. IP-Adressen gehen immer |
 
+## Apache als Reverse Proxy
+
+`apache-smarthome.conf.example` stellt das Dashboard per HTTPS bereit und lässt nur Geräte mit eigenem Schlüssel zu. Ohne gültigen Schlüssel antwortet Apache mit 403, die App bekommt davon nichts mit.
+
+1. Das Gerät öffnet **einmal** `https://<host>/?key=<schlüssel>`.
+2. Apache prüft den Schlüssel, legt ihn als Cookie ab (`HttpOnly`, `Secure`, 1 Jahr) und leitet auf die Adresse ohne Schlüssel um.
+3. Danach genügt das Cookie. Der Schlüssel steht weder im Log noch in der Adresszeile.
+
+**Nicht den API-Key der restapi nehmen:** Er gilt für viel mehr als das Dashboard, und ein Link landet leicht in Chats oder im Browserverlauf.
+
+Einrichten:
+
+```bash
+sudo a2enmod ssl proxy_http rewrite headers http2
+sudo cp apache-smarthome.conf.example /etc/apache2/sites-available/smarthome.conf   # SMARTHOME_HOST und Zertifikat anpassen
+
+# je Gerät ein Schlüssel: "<schlüssel> <name>", Name ohne Leerzeichen
+sudo install -m 640 -o root -g www-data /dev/null /etc/apache2/smarthome-devices.txt
+echo "$(openssl rand -hex 32) handy-markus" | sudo tee -a /etc/apache2/smarthome-devices.txt
+
+sudo a2ensite smarthome && sudo apache2ctl configtest && sudo systemctl reload apache2
+```
+
+- Läuft Apache auf demselben Rechner, die App nur noch lokal starten (`--bind 127.0.0.1:5080`). Sonst kommt man über Port 5080 am Schlüssel vorbei.
+- Läuft er auf einem anderen Rechner, in `ProxyPass` dessen Ziel anpassen und Port 5080 per Firewall nur für den Proxy öffnen.
+- Gerät sperren: Zeile löschen, das wirkt ab der nächsten Anfrage. Eine offene Seite zeigt noch Werte, bis ihre Verbindung endet (`systemctl restart apache2` trennt sie sofort).
+- Das Log nennt den Namen des Geräts, von dem geschaltet wurde.
+
 ## Sicherheit
 
-Es gibt keine Anmeldung: Wer im Heimnetz ist, kann schalten. Den Port nicht nach außen freigeben. Hinter einem Reverse Proxy sieht die App nur dessen Adresse, `allowed_networks` schützt dann nicht, der Zugriff muss am Proxy eingeschränkt werden.
+Es gibt keine Anmeldung: Wer im Heimnetz ist, kann schalten. Den Port 5080 nicht nach außen freigeben. Hinter einem Reverse Proxy sieht die App nur dessen Adresse, `allowed_networks` schützt dann nicht, der Zugriff muss am Proxy eingeschränkt werden (siehe oben).
 
 ## Tests
 
