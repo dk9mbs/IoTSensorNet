@@ -13,11 +13,14 @@ header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-betw
 .muted,.note{font-size:14px;color:var(--muted)}
 .summary{display:flex;flex-wrap:wrap;gap:16px 40px}
 .summary strong{display:block;font-size:20px;font-weight:500}
-.roombar{position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 0;background:var(--ground)}
-.roombar button{flex:none;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid #526476;background:none;font-weight:500;white-space:nowrap}
-.roombar button[aria-pressed=true]{background:var(--text);border-color:var(--text);color:var(--ground)}
-.roombar div{flex:none;display:flex;align-items:center;gap:8px;margin-left:8px}
-.roombar span{font-size:14px;color:var(--muted)}
+.roombar{position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:8px 0;background:var(--ground)}
+.roombar button{flex:none;height:34px;padding:0 12px;border:0;border-radius:17px;background:none;color:#c9d4de;font-size:15px;white-space:nowrap;transition:background-color .15s}
+.roombar button:hover{background:var(--panel)}
+.roombar button[aria-pressed=true]{background:#24435c;color:#d6ebff;font-weight:500}
+/* fingers need more height than a mouse */
+@media (pointer:coarse){.roombar button{height:40px;border-radius:20px}}
+.roombar div{flex:none;display:flex;align-items:center;gap:4px;margin-left:8px}
+.roombar span{padding-left:12px;border-left:1px solid #3a4a5a;line-height:18px;font-size:13px;color:var(--muted)}
 .columns{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}
 main{flex:999 1 560px;min-width:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:16px;align-items:start}
 aside{flex:1 1 320px}
@@ -62,10 +65,8 @@ body{padding-top:8px;gap:12px}
 /* rooms and connection share the first line */
 body{display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start;gap:10px 20px;padding-top:6px;padding-bottom:16px}
 header{display:contents}
-.connection{grid-area:1/2;flex-direction:column;gap:0;max-width:260px;padding-top:12px;text-align:right}
-.roombar{grid-area:1/1;gap:6px}
-.roombar button{padding:0 10px;font-size:15px}
-.roombar div{gap:6px;margin-left:4px}
+.connection{grid-area:1/2;flex-direction:column;gap:0;max-width:260px;padding-top:6px;text-align:right}
+.roombar{grid-area:1/1;gap:4px 2px}
 .summary,.columns{grid-column:1/-1}
 .summary{padding:10px 18px}
 .summary strong{font-size:18px}
@@ -74,7 +75,7 @@ header{display:contents}
 aside{display:flex;flex-direction:column;max-height:var(--feed-height,60vh);position:sticky;top:var(--bar-height,0)}
 #feed{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#526476 transparent;padding-right:8px}
 main{gap:12px;display:flex;flex-wrap:wrap;align-items:stretch}
-.room{flex:var(--n) 1 max(250px,calc(var(--n)*210px + 16px));max-width:100%;padding:12px 14px 14px}
+.room{flex:var(--n) 1 max(270px,calc(var(--n)*210px + 16px));max-width:100%;padding:12px 14px 14px}
 .items{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,198px),1fr));gap:12px}
 .items .row{display:grid;grid-template-columns:1fr auto;grid-template-rows:44px auto;align-content:start;gap:4px 8px;padding:8px 8px 12px 14px;border:1px solid var(--line);border-radius:10px}
 .items .row svg{grid-area:1/1;align-self:center}
