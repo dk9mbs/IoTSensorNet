@@ -55,3 +55,23 @@ h1{font-size:22px}
 .one-room .summary>:not(.problem){display:none}
 .one-room .summary:not(:has(.problem)){display:none}
 }
+/* Tablet and notebook: lamps as tiles from left to right, rooms side by side */
+@media (min-width:761px){
+main{display:flex;flex-wrap:wrap;align-items:stretch}
+.room{flex:var(--n) 1 max(250px,calc(var(--n)*210px + 24px));max-width:100%;padding-bottom:18px}
+.items{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,198px),1fr));gap:12px}
+.items .row{display:grid;grid-template-columns:1fr auto;grid-template-rows:44px auto;align-content:start;gap:4px 8px;padding:8px 8px 12px 14px;border:1px solid var(--line);border-radius:10px}
+.items .row svg{grid-area:1/1;align-self:center}
+.items .switch,.items .right{grid-area:1/2;align-self:center}
+.items .right{padding-right:6px}
+.items .grow{grid-area:2/1/3/3;align-self:start}
+.items .name{font-size:15px;hyphens:auto}
+.climate:empty{min-height:0}
+#feed>p{grid-column:1/-1}
+.items .row.pending{border-color:var(--pending)}.items .row.nack{border-color:var(--nack)}
+}
+@media (min-width:761px) and (max-width:1599px){
+/* messages below the rooms, side by side */
+main,aside{flex-basis:100%}
+#feed{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:0 24px}
+}

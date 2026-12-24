@@ -132,9 +132,13 @@
 
       lamps.sort((a, b) => a.name.localeCompare(b.name, 'de'));
       const climate = [humidity && 'Feuchte ' + show(humidity, 0), !own && temperature && 'Temperatur vom Thermostat'].filter(Boolean).join(', ');
-      shown.push({ room, key: String(room.id), card: el('section', 'panel room',
+      const items = [...trvs.map(thermostatRow), ...lamps.map(lampRow)];
+      const card = el('section', 'panel room',
         el('div', 'room-head', el('h2', '', room.name), temperature ? el('strong', '', show(temperature)) : null),
-        el('div', 'muted climate', climate), ...trvs.map(thermostatRow), ...lamps.map(lampRow)) });
+        el('div', 'muted climate', climate), el('div', 'items', ...items));
+      // Wide screens: the room is as wide as its number of tiles needs
+      card.style.setProperty('--n', Math.max(1, items.length));
+      shown.push({ room, key: String(room.id), card });
     }
     // Before the first data the selected room is not known yet
     const selected = shown.some((s) => s.key === state.room) ? state.room : null;

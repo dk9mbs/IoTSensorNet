@@ -15,6 +15,7 @@ Der API-Key und der MQTT-Benutzer bleiben auf dem Server. Der Broker braucht des
 
 - Der Schalter zeigt den Sollwert, die Lampe den Istwert. Gestrichelt blau: `pending`, gestrichelt orange: `nack`.
 - Oben wählt man den Raum, der Browser merkt sich die Auswahl. Auf dem Smartphone ist das eine Zeile zum Wischen. Dort zeigt die Kopfzeile bei gewähltem Raum nur noch Probleme (z. B. Alarm oder fehlende Bestätigung).
+- Ab 761 Pixel Breite (Tablet, Notebook) stehen die Lampen als Kacheln von links nach rechts, kleine Räume nebeneinander.
 - Jeder aktive Datenpunkt mit der Fähigkeit `switch` erscheint von selbst in seinem Raum, ohne Raum unter „Ohne Raum“.
 - Thermostate werden nur angezeigt. Erkannt werden sie an der Sensor-ID (`TRV_…_CURRENT`, `_TARGET`, `_BATTERY`), der Raum kommt aus `iot_sensor.room_id`.
 - Rauchmelder werden an `…_smokealarm`, `_smokefault`, `_battery`, `_lifeend` und `_online` erkannt. „Kein Alarm“ steht nur da, wenn jeder Melder online ist und sich in den letzten 120 Minuten gemeldet hat (`smoke_max_age_min`). Die Anzeige ersetzt keinen Rauchmelder und verschickt keinen Alarm.
