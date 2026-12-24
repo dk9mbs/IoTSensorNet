@@ -1,5 +1,8 @@
+import datetime
 import unittest
+import unittest.mock
 
+import iot_lib_datapoint as datapoints
 import iot_plugin_shelly_bthome
 from config import CONFIG
 from core.appinfo import AppInfo
@@ -32,8 +35,9 @@ class TestShellyBTHome(unittest.TestCase):
         self._exec(f'<restapi type="insert"><table name="{table}"/><fields>{fields}</fields></restapi>')
 
     def _cleanup(self):
-        for table, field, value in (("iot_datapoint", "sensor_id", "BTHOMETEST%"), ("iot_sensor_data", "sensor_id", "BTHOMETEST%"),
-                ("iot_sensor_routing", "external_sensor_id", f"{MAC}%"), ("iot_sensor", "id", "BTHOMETEST%")):
+        for table, field, value in (("iot_datapoint", "name", "BTHOMETEST%"), ("iot_sensor_data", "sensor_id", "BTHOMETEST%"),
+                ("iot_sensor_routing", "external_sensor_id", f"{MAC}%"), ("iot_sensor", "id", "BTHOMETEST%"),
+                ("iot_device", "id", MAC)):
             self._exec(f"""<restapi type="delete"><table name="{table}"/>
                 <filter><condition field="{field}" value="{value}" operator="like"/></filter></restapi>""", fetch_mode=-1)
 
@@ -95,6 +99,62 @@ class TestShellyBTHome(unittest.TestCase):
         self._insert("iot_sensor_routing", internal_sensor_id="BTHOMETEST_X", external_sensor_id=f"{MAC}.window", status_id=20)
         self._send(WINDOW_OPEN)
         self.assertEqual(self._select("iot_sensor_data", "sensor_id", "BTHOMETEST_X"), [])
+
+    # --- buttons ---
+
+    def _button(self, channel):
+        if self._select("iot_device", "id", MAC)==[]:
+            self._insert("iot_device", id=MAC, name="BTHOMETEST", address="-", vendor_id="shelly")
+        self._insert("iot_datapoint", name=f"BTHOMETEST_{channel}", capability="button", device_id=MAC, channel=channel, is_enabled=-1)
+
+    def _press(self, packet_id, *events, src="shelly-test"):
+        buttons="".join(f"3a{event:02x}" for event in events)
+        before=self.events[:]
+        self._send(f"4400{packet_id:02x}0164{buttons}", src=src)
+        return self.events[len(before):]
+
+    def _record_events(self):
+        self.events=[]
+        original=datapoints._update
+        def update(api, id, values, *args, **kwargs):
+            if 'last_event' in values:
+                self.events.append(values['last_event'])
+            return original(api, id, values, *args, **kwargs)
+        patcher=unittest.mock.patch.object(datapoints, "_update", update)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_button_events(self):
+        self._button("0")
+        self._button("2")
+        self._record_events()
+        self.assertEqual(self._press(1, 1, 0, 0, 0), ["single_push"])
+        self.assertEqual(self._press(2, 0, 0, 2, 0), ["double_push"])
+        self.assertEqual(self._press(3, 4, 0, 3, 0), ["long_push", "triple_push"])
+        self.assertEqual(self._select("iot_datapoint", "name", "BTHOMETEST_0")[0]['last_event'], "long_push")
+        # hold, not pressed, button without datapoint
+        self.assertEqual(self._press(4, 0xfe, 0, 0x80, 0), [])
+        self.assertEqual(self._press(5, 0, 1, 0, 1), [])
+
+    def test_button_repetition_and_second_press(self):
+        self._button("0")
+        self._record_events()
+        self.assertEqual(self._press(255, 1, 0, 0, 0), ["single_push"])
+        self.assertEqual(self._press(255, 1, 0, 0, 0), [])
+        self.assertEqual(self._press(255, 1, 0, 0, 0, src="other-gateway"), [])
+        # pressed again at once, the packet id starts again at 0
+        self.assertEqual(self._press(0, 1, 0, 0, 0), ["single_push"])
+        # late message of the other gateway
+        self.assertEqual(self._press(255, 1, 0, 0, 0, src="other-gateway"), [])
+
+    def test_button_same_packet_id_later(self):
+        self._button("0")
+        self._record_events()
+        self._press(7, 1, 0, 0, 0)
+        old=datetime.datetime.now()-datetime.timedelta(seconds=61)
+        self._exec(f"""<restapi type="update"><table name="iot_datapoint"/><fields><field name="actual_on" value="{old}"/></fields>
+            <filter><condition field="name" value="BTHOMETEST_0"/></filter></restapi>""", fetch_mode=-1)
+        self.assertEqual(self._press(7, 1, 0, 0, 0), ["single_push"])
 
     def test_invalid_messages_are_ignored(self):
         self._send("41a47266c95f73")

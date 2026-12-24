@@ -2,16 +2,21 @@ import datetime
 import re
 
 import iot_lib_bthome as bthome
+import iot_lib_datapoint as datapoints
 
 #
 # mqtt_message iot_shelly_bthome (docs/smarthome-datapoint-rule.md, 6.1.2):
-# BTHome devices (Shelly BLU H&T, Door/Window, Motion), received by a Shelly
+# BTHome devices (Shelly BLU H&T, Door/Window, Motion, Wall Switch), received by a Shelly
 # with the BLE script of the ioBroker Shelly adapter.
 #   <topic_prefix>/events/ble
 #   {"src": <Shelly>, "srcBle": {"type", "mac", "rssi"}, "payload": <hex>}
 # Every value becomes a measured value in iot_sensor_data with the external
 # sensor id <mac>.<suffix>, from there over iot_sensor_routing and
 # iot_setlast_value into the datapoint.
+#
+# Buttons have no value: their event goes directly to the datapoint with
+# capability button, device_id = mac and channel = number of the button
+# (0 = first one). The packet id detects the repetitions of an event.
 #
 # An unknown sensor gets a routing without internal sensor (status New) and
 # is ignored until somebody assigns an iot_sensor. This is done here and not
@@ -39,6 +44,15 @@ SUFFIXES={
     "motion": "motion",
 }
 
+# same names as the events of a wired Shelly input. Not used: 0x00 (button
+# not pressed) and hold (0x80, 0xFE), long_push follows on release.
+BUTTON_EVENTS={
+    0x01: "single_push",
+    0x02: "double_push",
+    0x03: "triple_push",
+    0x04: "long_push",
+}
+
 def execute(context, plugin_context, params, api):
     data=params.get('data')
     if not isinstance(data, dict) or not isinstance(data.get('srcBle'), dict):
@@ -58,6 +72,12 @@ def execute(context, plugin_context, params, api):
     except bthome.BTHomeError as err:
         api.log.warning(f"{mac}: {err}")
         return
+
+    # first the buttons: somebody is waiting for the light
+    for channel, event_id in enumerate(decoded.get('buttons', [])):
+        if event_id in BUTTON_EVENTS:
+            datapoints.set_event(api, {"device_id": mac, "channel": str(channel)}, BUTTON_EVENTS[event_id],
+                packet_id=decoded.get('packet_id'))
 
     values={f"{mac}.{SUFFIXES[name]}": value for name, value in decoded.items() if name in SUFFIXES}
     if values=={}:

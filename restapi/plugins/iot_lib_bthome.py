@@ -25,11 +25,13 @@ OBJECTS={
     0x1A: ("door", 1, False, 1),
     0x21: ("motion", 1, False, 1),
     0x2D: ("window", 1, False, 1),
+    # event, once for every button
+    0x3A: ("buttons", 1, False, 1),
 }
 
 _SKIP={
     1: [0x09, 0x0F, 0x10, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x20, 0x22, 0x23,
-        0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2F, 0x3A, 0x46, 0x59, 0x60, 0x64, 0x65, 0x67],
+        0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2F, 0x46, 0x59, 0x60, 0x64, 0x65, 0x67],
     2: [0x06, 0x07, 0x0C, 0x0D, 0x0E, 0x12, 0x13, 0x14, 0x3D, 0x3F, 0x40, 0x41, 0x43, 0x44, 0x47, 0x48,
         0x49, 0x4A, 0x51, 0x52, 0x56, 0x5A, 0x5D, 0x5E, 0x5F, 0x61, 0x66, 0xF0],
     3: [0x0A, 0x0B, 0x42, 0x4B, 0xF2],
@@ -47,8 +49,9 @@ class BTHomeEncrypted(BTHomeError):
 
 #
 # Values of the service data (hex text): {"temperature": 21.4, "window": 1, ...}.
-# If an object occurs several times the first one counts. Objects behind an
-# unknown one are lost, the values before it are returned.
+# If an object occurs several times the first one counts, except the buttons:
+# "buttons" is the list of the event ids, one for every button of the device.
+# Objects behind an unknown one are lost, the values before it are returned.
 #
 def decode(payload):
     try:
@@ -86,7 +89,9 @@ def decode(payload):
             raise BTHomeError("payload is truncated")
         pos+=length
 
-        if name!=None and name not in values:
+        if name=="buttons":
+            values.setdefault(name, []).append(raw[0])
+        elif name!=None and name not in values:
             number=int.from_bytes(raw, "little", signed=signed)
             values[name]=number if factor==1 else round(number*factor, 2)
 

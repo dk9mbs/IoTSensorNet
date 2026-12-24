@@ -150,6 +150,7 @@ Die Basis meldet jeden Rauchmelder (Modell XS01-M, im Haus 12 Stück) mit fünf 
 | `actual_value` | varchar(50) | nein | Istwert, schreibt nur das Gerät (über Plugins, 6) |
 | `actual_on` | datetime | nein | Zeitpunkt des Istwerts |
 | `last_event` | varchar(50) | nein | nur `button`: letztes Ereignis, z. B. `single_push` |
+| `last_packet_id` | smallint | nein | nur BTHome-Taster: Paket-ID des letzten Ereignisses, erkennt Wiederholungen (6.1.2) |
 | `ack_state` | varchar(10) | nein | Bestätigung des Sollwerts: `ack`, `pending`, `nack`, leer ohne Sollwert (4.4) |
 | `ack_on` | datetime | nein | seit wann `ack_state` gilt |
 | `is_enabled` | smallint | ja, Default -1 | `0`: Datenpunkt wird nicht aktualisiert und löst nichts aus |
@@ -370,7 +371,7 @@ Alle Plugins haben die Form mit vier Argumenten (`execute(context, plugin_contex
 Die Herkunft bestimmt, wer den Istwert schreibt. Alle nutzen dafür das neue Hilfsmodul `iot_lib_datapoint` (ohne `execute()`):
 
 - `set_actual(api, herkunft, value)`: sucht den Datenpunkt zur Herkunft, schreibt `actual_value` und `actual_on`, nur wenn sich der Wert ändert. Kein Datenpunkt zur Herkunft: nichts tun. Zahlen schreibt es ohne überflüssige Nachkommastellen (`iot_sensor.last_value` ist `decimal(15,4)`, aus `1` würde sonst `1.0000`), damit `trigger_value` `1` passt.
-- `set_event(api, herkunft, event)`: schreibt `last_event` und `actual_on`, immer.
+- `set_event(api, herkunft, event)`: schreibt `last_event` und `actual_on`, immer. Mit `packet_id` (BTHome) nur, wenn das Paket keine Wiederholung ist.
 
 | Herkunft | Wer ruft | Änderung |
 |---|---|---|
@@ -432,7 +433,7 @@ Ein unbekannter Wert wird protokolliert und übergangen. Fehlt der Sensor in `io
 - Einen Datenpunkt, den man nicht braucht, setzt man auf `is_enabled=0`, man löscht ihn nicht. Gelöscht würde er beim nächsten Start neu angelegt.
 - Regeln lösen auf `trigger_value` `1` aus, z. B. „Rauch Flur = `1` → Licht Flur `on`“.
 
-#### 6.1.2 BTHome: Shelly-BLU-Geräte (Thermometer, Fensterkontakt, Bewegungsmelder)
+#### 6.1.2 BTHome: Shelly-BLU-Geräte (Thermometer, Fensterkontakt, Bewegungsmelder, Wall Switch)
 
 BLU-Geräte senden per Bluetooth im Format [BTHome v2](https://bthome.io/format/). Ein Shelly in Reichweite empfängt sie mit dem BLE-Script des ioBroker-Shelly-Adapters und schickt die Rohdaten an den internen Mosquitto. ioBroker selbst ist dafür nicht nötig:
 
@@ -454,15 +455,31 @@ Jeder Wert bekommt die externe Sensor-ID `<mac>.<Endung>` (MAC klein geschrieben
 | `window`, `door`, `opening` | `1` = offen, `0` = geschlossen |
 | `motion` | `1` = Bewegung, `0` = keine |
 
-**Neues Gerät einrichten:**
+**Neues Gerät mit Messwerten einrichten:**
 
 1. Gerät einmal auslösen. In `iot_sensor_routing` erscheint je Wert eine Zeile mit Status `New`, die Beschreibung nennt Gerätetyp und Shelly.
 2. `iot_sensor` anlegen und in der Routing-Zeile als `internal_sensor_id` eintragen, Status `Active`. Werte, die man nicht braucht, bleiben auf `New`.
 3. Bei Bedarf einen Datenpunkt mit Herkunft `sensor_id` anlegen: Fensterkontakt mit Fähigkeit `contact` (`open`/`closed`), Bewegungsmelder und Messwerte mit `sensor` (Bewegung: `trigger_value` `1`).
 
+**Taster (z. B. BLU Wall Switch 4) einrichten:** Ein Taster hat keinen Messwert. Sein Ereignis geht direkt an den Datenpunkt, wie bei einem verdrahteten Shelly-Eingang.
+
+1. `iot_device` anlegen: `id` = MAC klein geschrieben mit Doppelpunkten. Sie steht nach dem ersten Druck in `iot_sensor_routing` (`<mac>.battery`). `notify` ausschalten, ein Taster meldet sich nur beim Drücken.
+2. Je Taste einen `iot_device_channel` anlegen: `channel` = `0` bis `3`, in der Reihenfolge der Tasten im Paket.
+3. Je Taste einen Datenpunkt mit Fähigkeit `button` und diesem Gerätekanal anlegen und in Regeln verwenden.
+
+| BTHome | `last_event` |
+|---|---|
+| `0x01` | `single_push` |
+| `0x02` | `double_push` |
+| `0x03` | `triple_push` |
+| `0x04` | `long_push` |
+| `0x00`, Halten (`0x80`, ältere Firmware `0xFE`) | übergangen, nach dem Loslassen kommt `long_push` |
+
+Wiederholungen eines Tastendrucks erkennt `set_event` an der Paket-ID: Dasselbe oder ein älteres Paket innerhalb von 60 Sekunden löst nicht noch einmal aus. Zweimal hintereinander drücken sind zwei Pakete und löst zweimal aus.
+
 - Werte ohne zugeordneten Sensor übergeht das Plugin still. Anders als beim direkten Einfügen in `iot_sensor_data` entsteht nicht bei jeder Meldung ein Eintrag in `iot_log`.
 - **Wiederholungen:** Ein BLU-Gerät sendet jedes Paket mehrfach, und mehrere Shellys können es empfangen. Derselbe Wert innerhalb von 20 Sekunden (`REPEAT_SEC`) wird verworfen, ein geänderter Wert läuft immer sofort durch.
-- Verschlüsselte Geräte werden übergangen. Taster, Drehwinkel und weitere BTHome-Objekte werden überlesen, aber nicht ausgewertet.
+- Verschlüsselte Geräte werden übergangen. Drehwinkel und weitere BTHome-Objekte werden überlesen, aber nicht ausgewertet.
 - Während der Umstellung sollte ioBroker dieselben Sensoren nicht weiter an die restapi liefern, sonst kommt jeder Wert doppelt.
 
 ### 6.2 Plugins an `iot_datapoint`
