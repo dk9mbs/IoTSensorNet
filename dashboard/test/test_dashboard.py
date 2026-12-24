@@ -78,6 +78,16 @@ class StoreTest(unittest.TestCase):
         self.store.load(ROOMS, [lamp()], [], time.monotonic())
         self.assertEqual(self.store.get_datapoint(62)['actual_value'], "off")
 
+    # Start: the retained states arrive before the REST result with the rooms
+    def test_state_before_rooms(self):
+        store=Store()
+        started=time.monotonic()
+        time.sleep(0.01)
+        MqttListener({}, "home", store).handle(PREFIX+"iot_datapoint/state/62", message(actual_value="on"), True)
+        store.load(ROOMS, [lamp()], [], started)
+        datapoint=store.get_datapoint(62)
+        self.assertEqual((datapoint['room_id'], datapoint['actual_value']), (10, "on"))
+
     def test_deleted_and_disabled(self):
         self.listener.handle(PREFIX+"iot_datapoint/state/62", b"", False)
         self.assertIsNone(self.store.get_datapoint(62))

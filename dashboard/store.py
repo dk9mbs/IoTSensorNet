@@ -92,8 +92,12 @@ class Store(object):
             found=set()
             for datapoint in datapoints:
                 found.add(datapoint['id'])
+                newer=self._datapoints.get(datapoint['id'])
                 if self._changed.get(("datapoint", datapoint['id']), -1)<started:
                     self._put_datapoint(datapoint)
+                elif newer!=None and newer['room_id']==None:
+                    # the state came by MQTT before the rooms were known
+                    self._put_datapoint({**newer, "room_id": datapoint['room_id']})
             for datapoint_id in set(self._datapoints)-found:
                 if self._changed.get(("datapoint", datapoint_id), -1)<started:
                     self._drop_datapoint(datapoint_id)
