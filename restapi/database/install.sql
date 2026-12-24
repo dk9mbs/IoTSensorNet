@@ -1483,6 +1483,9 @@ INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type
     VALUES (10000059,'iot_plugin_xsense_sensor','iot_xsense','mqtt_message','after',100,0,10000);
 
 INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
+    VALUES (10000067,'iot_plugin_shelly_bthome','iot_shelly_bthome','mqtt_message','after',100,0,10000);
+
+INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
     VALUES (10000058,'iot_datapoint_pending_timeout','$timer_every_minute','execute','after',100,0,10000);
 
 INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
@@ -1620,6 +1623,10 @@ INSERT IGNORE INTO api_mqtt_broker (id, name, host, is_enabled, solution_id) VAL
 -- Smarthome: X-Sense-Rauchmelder (Basis SBS50, Home-Assistant-MQTT), nur Topics der Basis
 INSERT IGNORE INTO api_mqtt_message_bus (id, topic, regex, alias, broker_id, solution_id)
     VALUES (100000006, 'homeassistant/binary_sensor/#', '^homeassistant/binary_sensor/SBS50[^/]*/[^/]+/(state|config)$', 'iot_xsense/', 'smarthome', 10000);
+
+-- Smarthome: BTHome-Geräte (Shelly BLU) über das BLE-Script des ioBroker-Shelly-Adapters
+INSERT IGNORE INTO api_mqtt_message_bus (id, topic, regex, alias, broker_id, solution_id)
+    VALUES (100000007, '+/events/ble', '^[^/]+/events/ble$', 'iot_shelly_bthome/', 'smarthome', 10000);
 
 -- Smarthome: Shelly-Meldungen kommen vom internen Broker (docs/smarthome-datapoint-rule.md, 3.3)
 UPDATE api_mqtt_message_bus SET broker_id='smarthome' WHERE id IN (100000004,100000005);
