@@ -57,10 +57,43 @@ class TestPluginExecution(unittest.TestCase):
         last_value=self.__read_last_value(sensor3)
         self.assertEqual(last_value, value3)
 
-        try:
-            self.__insert_sensor_data("sensor_not_exists", value1)
-        except Exception as err:
-            print(f"!!!!!!!!!!!:{err}") 
+    def test_unrouted_sensor_is_not_stored(self):
+        sensor="sensor_not_exists"
+        self.__delete_sensor(sensor)
+
+        # no error for the caller, twice: without and with existing routing
+        for i in range(2):
+            self.__insert_sensor_data(sensor, 87)
+
+        self.assertEqual(self.__select("iot_sensor_data", "sensor_id", sensor), [])
+        routing=self.__select("iot_sensor_routing", "external_sensor_id", sensor)
+        self.assertEqual([(r['internal_sensor_id'], r['status_id']) for r in routing], [("", 0)])
+        self.__delete_sensor(sensor)
+
+    def test_disabled_sensor_is_not_stored(self):
+        self.__delete_sensor("sensor002")
+        self.__delete_sensor("ext0815")
+        self.__create_sensor("sensor002", "sensor002", "sensor002")
+        self.__create_routing("ext0815", "sensor002", status_id=20)
+        before=self.__select("iot_sensor_data", "sensor_id", "sensor002")
+
+        self.__insert_sensor_data("ext0815", 15)
+
+        self.assertEqual(self.__select("iot_sensor_data", "sensor_id", "ext0815"), [])
+        self.assertEqual(self.__select("iot_sensor_data", "sensor_id", "sensor002"), before)
+        self.assertEqual(self.__select("iot_sensor", "id", "sensor002")[0]['last_value'], "")
+
+    def __select(self, table, field, value):
+        fetch=f"""
+        <restapi type="select">
+            <table name="{table}"/>
+            <filter>
+                <condition field="{field}" value="{value}"/>
+            </filter>
+        </restapi>
+        """
+        fetchparser=FetchXmlParser(fetch, self.context)
+        return DatabaseServices.exec(fetchparser, self.context, fetch_mode=0, run_as_system=True).get_result()
 
 
     def __read_last_value(self, sensor_id):
@@ -133,7 +166,7 @@ class TestPluginExecution(unittest.TestCase):
         fetchparser=FetchXmlParser(fetch, self.context)
         DatabaseServices.exec(fetchparser, self.context, run_as_system=True)
 
-    def __create_routing(self, external_sensor_id, internal_sensor_id):
+    def __create_routing(self, external_sensor_id, internal_sensor_id, status_id=0):
         fetch=f"""
         <restapi type="insert">
             <table name="iot_sensor_routing"/>
@@ -141,6 +174,7 @@ class TestPluginExecution(unittest.TestCase):
                 <field name="internal_sensor_id" value="{internal_sensor_id}"/>
                 <field name="external_sensor_id" value="{external_sensor_id}"/>
                 <field name="description" value="Integrationtest"/>
+                <field name="status_id" value="{status_id}"/>
             </fields>
         </restapi>
         """

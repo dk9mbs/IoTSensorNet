@@ -20,7 +20,7 @@ import iot_lib_datapoint as datapoints
 #
 # An unknown sensor gets a routing without internal sensor (status New) and
 # is ignored until somebody assigns an iot_sensor. This is done here and not
-# by the insert, which would raise and log an error for every message.
+# by the insert, which would write a row to iot_log for every message.
 #
 # A device sends every packet several times and several Shellys receive it:
 # the same value within REPEAT_SEC is a repetition and is dropped.
