@@ -4,7 +4,7 @@
   const FEED_SIZE = 12;
   const layout = JSON.parse(document.body.dataset.layout);
   const $ = (id) => document.getElementById(id);
-  const state = { rooms: [], datapoints: new Map(), sensors: new Map(), feed: [], status: {}, connected: false, floor: null, last: null, errors: new Map() };
+  const state = { rooms: [], datapoints: new Map(), sensors: new Map(), feed: [], status: {}, connected: false, room: null, last: null, errors: new Map() };
 
   const el = (tag, className, ...children) => {
     const node = document.createElement(tag);
@@ -72,7 +72,7 @@
   };
 
   const renderSummary = () => {
-    const item = (label, text, bad) => el('div', '', el('span', 'muted', label), el('strong', bad ? 'bad' : '', text));
+    const item = (label, text, bad) => el('div', bad ? 'problem' : '', el('span', 'muted', label), el('strong', bad ? 'bad' : '', text));
     const lamps = [...state.datapoints.values()].filter((d) => d.capability === 'switch');
     const nack = lamps.filter((d) => d.ack_state === 'nack').length;
     const [smoke, bad] = smokeText();
@@ -116,8 +116,7 @@
   const renderRooms = () => {
     const focused = document.activeElement && document.activeElement.dataset.id;
     const thermostats = [...devices('trv').values()];
-    const cards = [];
-    const floors = new Map();
+    const shown = [];
     const rooms = [...state.rooms, { id: null, name: 'Ohne Raum', floor: null }];
     const position = (room) => { const i = FLOORS.indexOf(room.floor); return i < 0 ? FLOORS.length : i; };
     rooms.sort((a, b) => position(a) - position(b));
@@ -130,29 +129,64 @@
       const humidity = state.sensors.get(map.humidity);
       const temperature = own || (trvs[0] && trvs[0].current);
       if (!lamps.length && !trvs.length && !temperature && !humidity) continue;
-      if (room.floor) floors.set(room.floor, room.floor_name || room.floor);
-      if (state.floor && room.floor !== state.floor) continue;
 
       lamps.sort((a, b) => a.name.localeCompare(b.name, 'de'));
       const climate = [humidity && 'Feuchte ' + show(humidity, 0), !own && temperature && 'Temperatur vom Thermostat'].filter(Boolean).join(', ');
-      cards.push(el('section', 'panel room',
+      shown.push({ room, key: String(room.id), card: el('section', 'panel room',
         el('div', 'room-head', el('h2', '', room.name), temperature ? el('strong', '', show(temperature)) : null),
-        el('div', 'muted climate', climate), ...trvs.map(thermostatRow), ...lamps.map(lampRow)));
+        el('div', 'muted climate', climate), ...trvs.map(thermostatRow), ...lamps.map(lampRow)) });
     }
-    $('rooms').replaceChildren(...cards);
+    // Before the first data the selected room is not known yet
+    const selected = shown.some((s) => s.key === state.room) ? state.room : null;
+    document.body.classList.toggle('one-room', selected !== null);
+    $('rooms').replaceChildren(...shown.filter((s) => selected === null || s.key === selected).map((s) => s.card));
     if (focused) { const again = $('rooms').querySelector(`[data-id="${focused}"]`); if (again) again.focus(); }
 
-    const key = JSON.stringify([...floors, state.floor]);
-    if ($('floors').dataset.key !== key) {
-      $('floors').dataset.key = key;
-      $('floors').replaceChildren(...[[null, 'Alle'], ...floors].map(([id, label]) => {
-        const button = el('button', '', label);
-        button.type = 'button';
-        button.setAttribute('aria-pressed', String(state.floor === id));
-        button.addEventListener('click', () => { state.floor = id; render(); });
-        return button;
-      }));
+    renderRoomBar(shown.map((s) => s.room), selected);
+  };
+
+  // Built again only if the rooms change, so the scroll position stays
+  const renderRoomBar = (rooms, selected) => {
+    const bar = $('roombar');
+    const key = JSON.stringify(rooms.map((r) => [r.id, r.name, r.floor]));
+    const rebuilt = bar.dataset.key !== key;
+    if (rebuilt) {
+      bar.dataset.key = key;
+      const button = (id, label) => {
+        const node = el('button', '', label);
+        node.type = 'button';
+        node.dataset.room = id;
+        node.addEventListener('click', () => selectRoom(id));
+        return node;
+      };
+      const nodes = [button('', 'Alle')];
+      let floor = null;
+      for (const room of rooms) {
+        if (room.floor && room.floor !== floor) {
+          floor = room.floor;
+          // Floor and first room stay together in one line
+          nodes.push(el('div', '', el('span', '', floor.length <= 2 ? floor : room.floor_name), button(String(room.id), room.name)));
+        } else {
+          nodes.push(button(String(room.id), room.name));
+        }
+      }
+      bar.replaceChildren(...nodes);
     }
+    for (const node of bar.querySelectorAll('button')) {
+      const active = node.dataset.room === (selected || '');
+      if (active && (rebuilt || node.getAttribute('aria-pressed') !== 'true')) {
+        bar.scrollTo({ left: node.offsetLeft - (bar.clientWidth - node.offsetWidth) / 2 });
+      }
+      node.setAttribute('aria-pressed', String(active));
+    }
+  };
+
+  // The selected room is kept in the browser
+  const selectRoom = (id) => {
+    state.room = id || null;
+    try { localStorage.setItem('room', id); } catch (error) { /* not allowed */ }
+    window.scrollTo({ top: 0 });
+    render();
   };
 
   const renderFeed = () => {
@@ -172,6 +206,8 @@
     $('connection').className = text === 'MQTT verbunden' ? '' : 'bad';
     $('last').textContent = state.last ? 'Letzte Meldung ' + state.last.toLocaleTimeString('de-DE') : '';
   };
+
+  try { state.room = localStorage.getItem('room') || null; } catch (error) { /* not allowed */ }
 
   let planned = false;
   const render = () => {

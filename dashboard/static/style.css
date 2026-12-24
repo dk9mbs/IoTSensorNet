@@ -11,9 +11,11 @@ header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-betw
 .muted,.note{font-size:14px;color:var(--muted)}
 .summary{display:flex;flex-wrap:wrap;gap:16px 40px}
 .summary strong{display:block;font-size:20px;font-weight:500}
-.floors{display:flex;flex-wrap:wrap;gap:8px}
-.floors button{min-height:44px;padding:0 18px;border-radius:10px;border:1px solid #526476;background:none;font-weight:500}
-.floors button[aria-pressed=true]{background:var(--text);border-color:var(--text);color:var(--ground)}
+.roombar{position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 0;background:var(--ground)}
+.roombar button{flex:none;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid #526476;background:none;font-weight:500;white-space:nowrap}
+.roombar button[aria-pressed=true]{background:var(--text);border-color:var(--text);color:var(--ground)}
+.roombar div{flex:none;display:flex;align-items:center;gap:8px;margin-left:8px}
+.roombar span{font-size:14px;color:var(--muted)}
 .columns{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}
 main{flex:999 1 560px;min-width:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:16px;align-items:start}
 aside{flex:1 1 320px}
@@ -42,3 +44,14 @@ aside{flex:1 1 320px}
 .feed code{display:block;font:12px/1.5 "IBM Plex Mono",ui-monospace,monospace;color:var(--muted);overflow-wrap:anywhere}
 .k-ack{color:#ffd27a}.k-nack{color:var(--nack)}.k-command,.k-pending{color:var(--pending)}
 #feed{margin-top:8px}
+/* Phone: one line of rooms to swipe, the summary of a single room shows only problems */
+@media (max-width:760px){
+body{padding-top:12px;gap:12px}
+h1{font-size:22px}
+.roombar{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;margin:0 -16px;padding:8px 16px}
+.roombar::-webkit-scrollbar{display:none}
+.summary{gap:12px 28px;padding:14px 18px}
+.summary strong{font-size:17px}
+.one-room .summary>:not(.problem){display:none}
+.one-room .summary:not(:has(.problem)){display:none}
+}
