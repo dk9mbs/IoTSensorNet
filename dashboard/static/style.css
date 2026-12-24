@@ -20,10 +20,11 @@ header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-betw
 /* fingers need more height than a mouse */
 @media (pointer:coarse){.roombar button{height:40px;border-radius:20px}}
 .roombar div{flex:none;display:flex;align-items:center;gap:4px;margin-left:8px}
-.roombar span{padding-left:12px;border-left:1px solid #3a4a5a;line-height:18px;font-size:13px;color:var(--muted)}
-.columns{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}
-main{flex:999 1 560px;min-width:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:16px;align-items:start}
-aside{flex:1 1 320px}
+.roombar div::before{content:"";width:1px;height:18px;margin-right:4px;background:#3a4a5a}
+.roombar .floor{font-size:13px;font-weight:500;color:var(--pending)}
+main{min-width:0}
+[hidden]{display:none!important}
+.rooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:16px;align-items:start}
 .room{padding-bottom:8px}
 .room-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
 .room-head strong{font-size:22px;font-weight:500;white-space:nowrap}
@@ -49,7 +50,7 @@ aside{flex:1 1 320px}
 .feed code{display:block;font:12px/1.5 "IBM Plex Mono",ui-monospace,monospace;color:var(--muted);overflow-wrap:anywhere}
 .k-ack{color:#ffd27a}.k-nack{color:var(--nack)}.k-command,.k-pending{color:var(--pending)}
 #feed{margin-top:8px}
-/* Phone: one line of rooms to swipe, the summary of a single room shows only problems */
+/* Phone: one line of rooms to swipe, the summary of a room, floor or the log shows only problems */
 @media (max-width:760px){
 body{padding-top:8px;gap:12px}
 .connection{width:100%;justify-content:space-between;margin-bottom:-10px;font-size:13px}
@@ -57,8 +58,8 @@ body{padding-top:8px;gap:12px}
 .roombar::-webkit-scrollbar{display:none}
 .summary{gap:12px 28px;padding:14px 18px}
 .summary strong{font-size:17px}
-.one-room .summary>:not(.problem){display:none}
-.one-room .summary:not(:has(.problem)){display:none}
+.filtered .summary>:not(.problem){display:none}
+.filtered .summary:not(:has(.problem)){display:none}
 }
 /* Tablet and notebook: lamps as tiles from left to right, rooms side by side */
 @media (min-width:761px){
@@ -67,14 +68,16 @@ body{display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start;g
 header{display:contents}
 .connection{grid-area:1/2;flex-direction:column;gap:0;max-width:260px;padding-top:6px;text-align:right}
 .roombar{grid-area:1/1;gap:4px 2px}
-.summary,.columns{grid-column:1/-1}
+.summary,main{grid-column:1/-1}
 .summary{padding:10px 18px}
 .summary strong{font-size:18px}
-.columns{gap:16px}
-/* the messages scroll in their own box, height from fitFeed() in app.js */
-aside{display:flex;flex-direction:column;max-height:var(--feed-height,60vh);position:sticky;top:var(--bar-height,0)}
+/* the log scrolls in its own box, height from fitLog() in app.js, one line per message */
+.log{display:flex;flex-direction:column;max-height:var(--log-height,60vh)}
 #feed{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#526476 transparent;padding-right:8px}
-main{gap:12px;display:flex;flex-wrap:wrap;align-items:stretch}
+.feed{display:grid;grid-template-columns:110px minmax(0,1.2fr) minmax(0,1.4fr) minmax(0,1.2fr);align-items:baseline;gap:0 16px;padding:7px 0}
+.feed-head{display:contents}
+.feed-head .muted{order:-1}
+.rooms{gap:12px;display:flex;flex-wrap:wrap;align-items:stretch}
 .room{flex:var(--n) 1 max(270px,calc(var(--n)*210px + 16px));max-width:100%;padding:12px 14px 14px}
 .items{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,198px),1fr));gap:12px}
 .items .row{display:grid;grid-template-columns:1fr auto;grid-template-rows:44px auto;align-content:start;gap:4px 8px;padding:8px 8px 12px 14px;border:1px solid var(--line);border-radius:10px}
@@ -84,12 +87,5 @@ main{gap:12px;display:flex;flex-wrap:wrap;align-items:stretch}
 .items .grow{grid-area:2/1/3/3;align-self:start}
 .items .name{font-size:15px;hyphens:auto}
 .climate:empty{min-height:0}
-#feed>p{grid-column:1/-1}
 .items .row.pending{border-color:var(--pending)}.items .row.nack{border-color:var(--nack)}
-}
-@media (min-width:761px) and (max-width:1599px){
-/* messages below the rooms, side by side */
-main,aside{flex-basis:100%}
-aside{position:static}
-#feed{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:0 24px}
 }

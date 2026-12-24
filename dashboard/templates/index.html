@@ -15,14 +15,14 @@
 </header>
 <nav id="roombar" class="roombar" aria-label="Raum"></nav>
 <section id="summary" class="panel summary" aria-label="Hausstatus"></section>
-<div class="columns">
-<main id="rooms"></main>
-<aside class="panel" aria-label="Rückmeldungen">
-<h2>Rückmeldungen</h2>
-<p class="muted">Befehle per REST, Antworten per MQTT</p>
+<main>
+<div id="rooms" class="rooms"></div>
+<section id="log" class="panel log" hidden>
+<h2>Protokoll</h2>
+<p class="muted">Schaltbefehle, Rückmeldungen der Geräte und Taster, neueste zuerst</p>
 <div id="feed"></div>
-</aside>
-</div>
+</section>
+</main>
 <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
 </html>

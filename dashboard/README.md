@@ -14,7 +14,7 @@ Der API-Key und der MQTT-Benutzer bleiben auf dem Server. Der Broker braucht des
 ## Anzeige
 
 - Der Schalter zeigt den Sollwert, die Lampe den Istwert. Gestrichelt blau: `pending`, gestrichelt orange: `nack`.
-- Oben wählt man den Raum, der Browser merkt sich die Auswahl. Auf dem Smartphone ist das eine Zeile zum Wischen. Dort zeigt die Kopfzeile bei gewähltem Raum nur noch Probleme (z. B. Alarm oder fehlende Bestätigung).
+- Oben wählt man einen Raum oder mit EG, OG … eine ganze Etage, der Browser merkt sich die Auswahl. „Protokoll“ am Ende zeigt die letzten 100 Schaltbefehle, Rückmeldungen und Tastendrücke seit dem Start der App. Auf dem Smartphone ist das eine Zeile zum Wischen. Dort zeigt die Kopfzeile bei einer Auswahl nur noch Probleme (z. B. Alarm oder fehlende Bestätigung).
 - Ab 761 Pixel Breite (Tablet, Notebook) stehen die Lampen als Kacheln von links nach rechts, kleine Räume nebeneinander.
 - Jeder aktive Datenpunkt mit der Fähigkeit `switch` erscheint von selbst in seinem Raum, ohne Raum unter „Ohne Raum“.
 - Thermostate werden nur angezeigt. Erkannt werden sie an der Sensor-ID (`TRV_…_CURRENT`, `_TARGET`, `_BATTERY`), der Raum kommt aus `iot_sensor.room_id`.

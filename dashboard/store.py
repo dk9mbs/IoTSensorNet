@@ -9,7 +9,7 @@ import queue
 import threading
 import time
 
-FEED_SIZE=30
+FEED_SIZE=100
 QUEUE_SIZE=500
 
 DATAPOINT_FIELDS=['id', 'name', 'capability', 'target_value', 'actual_value', 'actual_on', 'ack_state', 'ack_on']
