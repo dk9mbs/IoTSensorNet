@@ -1,0 +1,69 @@
+#
+# Reverse proxy for the smart home dashboard, access only with a device key.
+# Setup and explanation: README.md, "Apache als Reverse Proxy"
+#
+#   a2enmod ssl proxy_http rewrite headers http2
+#
+# A device opens https://<host>/?key=<key> once. Apache checks the key, stores
+# it in a cookie and redirects to the address without key. All other requests
+# need the cookie. Without a valid key everything is answered with 403.
+#
+Define SMARTHOME_HOST smarthome.example.org
+
+# Without the query string, so the key is never written to the log
+LogFormat "%h %{DEVICE}e %t \"%m %U %H\" %>s %b" smarthome
+
+<VirtualHost *:80>
+    ServerName ${SMARTHOME_HOST}
+    CustomLog ${APACHE_LOG_DIR}/smarthome_access.log smarthome
+    # The query string is dropped: a key sent by mistake over http goes nowhere else
+    RedirectMatch 301 "^/(?!\.well-known/acme-challenge/)" https://${SMARTHOME_HOST}/?
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName ${SMARTHOME_HOST}
+    Protocols h2 http/1.1
+
+    SSLEngine on
+    SSLCertificateFile    /etc/letsencrypt/live/${SMARTHOME_HOST}/fullchain.pem
+    SSLCertificateKeyFile /etc/letsencrypt/live/${SMARTHOME_HOST}/privkey.pem
+
+    ErrorLog  ${APACHE_LOG_DIR}/smarthome_error.log
+    CustomLog ${APACHE_LOG_DIR}/smarthome_access.log smarthome
+
+    # --- access ---
+    RewriteEngine On
+    # One line per device: <key> <name>. Read again after every change.
+    RewriteMap devices "txt:/etc/apache2/smarthome-devices.txt"
+
+    # 1. Link with key: set the cookie, redirect to the address without key
+    RewriteCond %{QUERY_STRING} "^key=([0-9a-f]{64})$"
+    RewriteCond "%1 ${devices:%1|-}" "^([0-9a-f]{64}) ([^-].*)$"
+    RewriteRule "^/$" "https://${SMARTHOME_HOST}/" [R=303,QSD,L,E=NEWKEY:%1,E=DEVICE:%2]
+    Header always set Set-Cookie "__Host-smarthome=%{NEWKEY}e; Path=/; Max-Age=31536000; Secure; HttpOnly; SameSite=Lax" env=NEWKEY
+    Header always set Cache-Control "no-store" env=NEWKEY
+
+    # 2. Valid cookie: name of the device for the log
+    RewriteCond %{HTTP_COOKIE} "(?:^|;\s*)__Host-smarthome=([0-9a-f]{64})(?:;|$)"
+    RewriteCond "${devices:%1|-}" "^([^-].*)$"
+    RewriteRule "^" "-" [E=DEVICE:%1]
+
+    # 3. Everything else is refused
+    RewriteCond %{ENV:DEVICE} "^$"
+    RewriteRule "^" "-" [F,L]
+
+    # --- proxy ---
+    ProxyRequests Off
+    # The app sees its own address as host, allowed_hosts is not needed
+    ProxyPreserveHost Off
+    # The app does not need the key
+    RequestHeader unset Cookie
+
+    # Live messages (SSE): send at once, never compress
+    SetEnvIf Request_URI "^/api/stream$" no-gzip
+    ProxyPass        /api/stream http://127.0.0.1:5080/api/stream flushpackets=on timeout=90
+    ProxyPass        / http://127.0.0.1:5080/ timeout=30
+    ProxyPassReverse / http://127.0.0.1:5080/
+
+    Header always set Strict-Transport-Security "max-age=31536000"
+</VirtualHost>
