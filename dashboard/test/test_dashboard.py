@@ -105,6 +105,16 @@ class StoreTest(unittest.TestCase):
         self.listener.handle(PREFIX+"iot_sensor_data/insert/UNKNOWN", payload, False)
         self.assertEqual(len(self.store.snapshot()['sensors']), 1)
 
+    # Window or door: the state is live, it is no feedback of a command
+    def test_contact(self):
+        contact=lamp(id=158, name="Fenster", capability="contact", target_value=None, actual_value="closed", ack_state=None)
+        self.store.load(ROOMS, [lamp(), contact], [], time.monotonic())
+        self.listener.handle(PREFIX+"iot_datapoint/state/158", message(id=158, name="Fenster", capability="contact",
+            target_value=None, actual_value="open", ack_state=None), False)
+        datapoint=self.store.get_datapoint(158)
+        self.assertEqual((datapoint['actual_value'], datapoint['room_id']), ("open", 10))
+        self.assertEqual(self.store.snapshot()['feed'], [])
+
     def test_button(self):
         self.listener.handle(PREFIX+"iot_datapoint/event/61", json.dumps({"id": 61, "name": "Taster", "event": "single_push"}), False)
         self.assertEqual(self.store.snapshot()['feed'][0]['text'], "Kurz gedrückt")

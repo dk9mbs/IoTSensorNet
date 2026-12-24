@@ -34,6 +34,7 @@ main{min-width:0}
 .row .is-on{fill:var(--on);stroke:var(--on)}
 .grow{flex:1;min-width:0;overflow-wrap:anywhere}
 .name{font-weight:500}
+.open svg{stroke:var(--on)}.open .right{color:var(--on)}
 .right{text-align:right;white-space:nowrap}
 .switch{flex:none;width:60px;height:44px;padding:0;border:0;background:none;display:flex;align-items:center;justify-content:center}
 .switch span{width:54px;height:30px;padding:0 3px;border:2px solid var(--c,var(--idle));border-radius:15px;display:flex;align-items:center}
