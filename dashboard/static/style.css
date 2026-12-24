@@ -57,8 +57,20 @@ h1{font-size:22px}
 }
 /* Tablet and notebook: lamps as tiles from left to right, rooms side by side */
 @media (min-width:761px){
-main{display:flex;flex-wrap:wrap;align-items:stretch}
-.room{flex:var(--n) 1 max(250px,calc(var(--n)*210px + 24px));max-width:100%;padding-bottom:18px}
+/* no title: rooms and connection share the first line */
+body{display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start;gap:10px 20px;padding-top:6px}
+header{display:contents}
+h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.connection{grid-area:1/2;flex-direction:column;gap:0;max-width:260px;padding-top:12px;text-align:right}
+.roombar{grid-area:1/1;gap:6px}
+.roombar button{padding:0 10px;font-size:15px}
+.roombar div{gap:6px;margin-left:4px}
+.summary,.columns{grid-column:1/-1}
+.summary{padding:10px 18px}
+.summary strong{font-size:18px}
+.columns{gap:16px}
+main{gap:12px;display:flex;flex-wrap:wrap;align-items:stretch}
+.room{flex:var(--n) 1 max(250px,calc(var(--n)*210px + 16px));max-width:100%;padding:12px 14px 14px}
 .items{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,198px),1fr));gap:12px}
 .items .row{display:grid;grid-template-columns:1fr auto;grid-template-rows:44px auto;align-content:start;gap:4px 8px;padding:8px 8px 12px 14px;border:1px solid var(--line);border-radius:10px}
 .items .row svg{grid-area:1/1;align-self:center}
