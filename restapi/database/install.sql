@@ -686,17 +686,39 @@ CREATE TABLE IF NOT EXISTS iot_notification(
    Fuer bestehende Installationen. MariaDB aendert keine Spalte, die in einem
    Fremdschluessel steckt (auch nicht mit FOREIGN_KEY_CHECKS=0), daher die
    Fremdschluessel auf Textspalten erst entfernen, dann alle Tabellen
-   umstellen und die Fremdschluessel neu anlegen. Mehrfach ausfuehrbar. */
-ALTER TABLE iot_agent_config DROP FOREIGN KEY IF EXISTS `foreign_reference_iot_agent_config_host_id`;
-ALTER TABLE iot_agent_config DROP FOREIGN KEY IF EXISTS `foreign_reference_iot_agent_config_agent`;
-ALTER TABLE iot_notification DROP FOREIGN KEY IF EXISTS `foreign_reference_iot_notification_status_id`;
-ALTER TABLE iot_agent_host CONVERT TO CHARACTER SET utf8mb4;
-ALTER TABLE iot_agent_output_type CONVERT TO CHARACTER SET utf8mb4;
-ALTER TABLE iot_agent CONVERT TO CHARACTER SET utf8mb4;
-ALTER TABLE iot_agent_config CONVERT TO CHARACTER SET utf8mb4;
-ALTER TABLE iot_agent_status CONVERT TO CHARACTER SET utf8mb4;
-ALTER TABLE iot_notification_status CONVERT TO CHARACTER SET utf8mb4;
-ALTER TABLE iot_notification CONVERT TO CHARACTER SET utf8mb4;
+   umstellen und die Fremdschluessel neu anlegen. Der Umbau kopiert die
+   Tabellen und braucht Plattenplatz, daher nur, solange noch eine Tabelle
+   oder Spalte einen anderen Zeichensatz hat. Die Fremdschluessel stehen
+   ausserhalb der Pruefung: Sie werden auch nach einem abgebrochenen Lauf
+   ergaenzt, vorhandene bleiben unveraendert. Mehrfach ausfuehrbar. */
+DROP PROCEDURE IF EXISTS iot_proc_agent_utf8mb4;
+delimiter //
+CREATE PROCEDURE iot_proc_agent_utf8mb4()
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.tables
+            WHERE table_schema=DATABASE() AND table_collation NOT LIKE 'utf8mb4%'
+                AND table_name IN ('iot_agent_host','iot_agent_output_type','iot_agent','iot_agent_config',
+                    'iot_agent_status','iot_notification_status','iot_notification'))
+        OR EXISTS (SELECT 1 FROM information_schema.columns
+            WHERE table_schema=DATABASE() AND character_set_name<>'utf8mb4'
+                AND table_name IN ('iot_agent_host','iot_agent_output_type','iot_agent','iot_agent_config',
+                    'iot_agent_status','iot_notification_status','iot_notification')) THEN
+        ALTER TABLE iot_agent_config DROP FOREIGN KEY IF EXISTS `foreign_reference_iot_agent_config_host_id`;
+        ALTER TABLE iot_agent_config DROP FOREIGN KEY IF EXISTS `foreign_reference_iot_agent_config_agent`;
+        ALTER TABLE iot_notification DROP FOREIGN KEY IF EXISTS `foreign_reference_iot_notification_status_id`;
+        ALTER TABLE iot_agent_host CONVERT TO CHARACTER SET utf8mb4;
+        ALTER TABLE iot_agent_output_type CONVERT TO CHARACTER SET utf8mb4;
+        ALTER TABLE iot_agent CONVERT TO CHARACTER SET utf8mb4;
+        ALTER TABLE iot_agent_config CONVERT TO CHARACTER SET utf8mb4;
+        ALTER TABLE iot_agent_status CONVERT TO CHARACTER SET utf8mb4;
+        ALTER TABLE iot_notification_status CONVERT TO CHARACTER SET utf8mb4;
+        ALTER TABLE iot_notification CONVERT TO CHARACTER SET utf8mb4;
+    END IF;
+END//
+delimiter ;
+call iot_proc_agent_utf8mb4();
+DROP PROCEDURE IF EXISTS iot_proc_agent_utf8mb4;
+
 ALTER TABLE iot_agent_config ADD CONSTRAINT `foreign_reference_iot_agent_config_host_id`
     FOREIGN KEY IF NOT EXISTS (host_id) REFERENCES iot_agent_host(id);
 ALTER TABLE iot_agent_config ADD CONSTRAINT `foreign_reference_iot_agent_config_agent`
