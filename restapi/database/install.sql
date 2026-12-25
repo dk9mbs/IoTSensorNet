@@ -682,6 +682,27 @@ CREATE TABLE IF NOT EXISTS iot_notification(
     CONSTRAINT `foreign_reference_iot_notification_status_id` FOREIGN KEY(status_id) REFERENCES iot_notification_status(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+/* Energy counters of the Shellys (docs/energy-counter.md): one row per counter, overwritten by every message */
+CREATE TABLE IF NOT EXISTS iot_energy_counter(
+    id int NOT NULL AUTO_INCREMENT,
+    device_id varchar(250) NOT NULL COMMENT 'Shelly, references iot_device',
+    channel varchar(50) NOT NULL DEFAULT '0' COMMENT 'number of the component, e.g. 0 for pm1:0',
+    sensor_id varchar(250) NOT NULL COMMENT 'consumption per hour in kWh, references iot_sensor',
+    last_total decimal(15,3) NULL COMMENT 'last counter in Wh',
+    last_ts decimal(15,3) NULL COMMENT 'time of the last counter (unix time of the Shelly)',
+    last_on datetime NULL COMMENT 'last_ts in local time, only for display',
+    hour_wh decimal(15,3) NOT NULL DEFAULT '0' COMMENT 'consumption of the current hour in Wh',
+    is_enabled smallint NOT NULL DEFAULT '-1',
+    created_on timestamp DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    sys_row_id varchar(50) NOT NULL DEFAULT UUID(),
+    PRIMARY KEY(id),
+    UNIQUE KEY unique_key_iot_energy_counter_origin (device_id, channel),
+    UNIQUE KEY unique_key_iot_energy_counter_sensor (sensor_id),
+    UNIQUE KEY unique_key_iot_energy_counter_sys_row_id (sys_row_id),
+    CONSTRAINT fk_iot_energy_counter_device_id FOREIGN KEY(device_id) REFERENCES iot_device(id),
+    CONSTRAINT fk_iot_energy_counter_sensor_id FOREIGN KEY(sensor_id) REFERENCES iot_sensor(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
 /* Agenten-Tabellen auf utf8mb4 (Meldungen enthalten Emojis mit 4 Byte).
    Fuer bestehende Installationen. MariaDB aendert keine Spalte, die in einem
    Fremdschluessel steckt (auch nicht mit FOREIGN_KEY_CHECKS=0), daher die
@@ -885,6 +906,12 @@ INSERT IGNORE INTO api_table(id,alias,table_name,id_field_name,id_field_type,des
     VALUES
     (10035,'iot_datapoint_capability','iot_datapoint_capability','id','string','name',
     'Capabilities of smart home datapoints (switch, sensor, contact, button, ...). is_enabled=0: planned, without effect.',
+    10000);
+
+INSERT IGNORE INTO api_table(id,alias,table_name,id_field_name,id_field_type,desc_field_name,description,solution_id)
+    VALUES
+    (10036,'iot_energy_counter','iot_energy_counter','id','int','sensor_id',
+    'Energy counters of the Shellys: last counter in Wh (last_total) and consumption of the current hour in Wh (hour_wh), written by a plugin. The consumption per hour in kWh is stored in iot_sensor_data for sensor_id, created_on is the begin of the hour.',
     10000);
 
 /* existing installations: description with the condition of a rule */
@@ -1094,6 +1121,18 @@ call api_proc_create_table_field_instance(10033,1500, 'ack_on','Bestätigung von
 call api_proc_create_table_field_instance(10033,1600, 'is_enabled','Aktiv','int',19,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10033,1700, 'created_on','Erstellt am','datetime',9,'{"disabled": true}', @out_value);
 
+/* iot_energy_counter */
+call api_proc_create_table_field_instance(10036,100, 'id','ID','int',14,'{"disabled": true}', @out_value);
+call api_proc_create_table_field_instance(10036,200, 'device_id','Gerät (Shelly)','string',@control_search,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10036,300, 'channel','Kanal','string',1,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10036,400, 'sensor_id','Sensor (kWh je Stunde)','string',@control_search,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10036,500, 'last_total','Letzter Zählerstand (Wh)','string',1,'{"disabled": true}', @out_value);
+call api_proc_create_table_field_instance(10036,600, 'last_on','Letzte Meldung','datetime',9,'{"disabled": true}', @out_value);
+call api_proc_create_table_field_instance(10036,700, 'hour_wh','Laufende Stunde (Wh)','string',1,'{"disabled": true}', @out_value);
+call api_proc_create_table_field_instance(10036,800, 'last_ts','Letzte Meldung (Unixzeit)','string',1,'{"disabled": true}', @out_value);
+call api_proc_create_table_field_instance(10036,900, 'is_enabled','Aktiv','int',19,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10036,1000, 'created_on','Erstellt am','datetime',9,'{"disabled": true}', @out_value);
+
 /* iot_rule */
 call api_proc_create_table_field_instance(10034,100, 'id','ID','int',14,'{"disabled": true}', @out_value);
 call api_proc_create_table_field_instance(10034,200, 'name','Bezeichnung','string',1,'{"disabled": false}', @out_value);
@@ -1290,6 +1329,9 @@ INSERT IGNORE INTO api_group_permission (group_id,table_id,mode_create,mode_read
     (10000,10035,0,-1,0,10000);
 INSERT IGNORE INTO api_group_permission (group_id,table_id,mode_create,mode_read,mode_update,solution_id)
     VALUES
+    (10000,10036,0,-1,0,10000);
+INSERT IGNORE INTO api_group_permission (group_id,table_id,mode_create,mode_read,mode_update,solution_id)
+    VALUES
     (10000,10034,0,-1,0,10000);
 
 
@@ -1403,6 +1445,9 @@ INSERT IGNORE INTO api_group_permission (group_id,table_id,mode_create,mode_read
     (10001,10035,-1,-1,-1,-1,10000);
 INSERT IGNORE INTO api_group_permission (group_id,table_id,mode_create,mode_read,mode_update,mode_delete,solution_id)
     VALUES
+    (10001,10036,-1,-1,-1,-1,10000);
+INSERT IGNORE INTO api_group_permission (group_id,table_id,mode_create,mode_read,mode_update,mode_delete,solution_id)
+    VALUES
     (10001,10034,-1,-1,-1,-1,10000);
 
 
@@ -1509,6 +1554,10 @@ INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type
 
 INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
     VALUES (10000067,'iot_plugin_shelly_bthome','iot_shelly_bthome','mqtt_message','after',100,0,10000);
+
+/* sorting 200: after switching */
+INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
+    VALUES (10000068,'iot_plugin_shelly_energy','iot_shelly_events','mqtt_message','after',200,0,10000);
 
 INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
     VALUES (10000058,'iot_datapoint_pending_timeout','$timer_every_minute','execute','after',100,0,10000);
@@ -1631,6 +1680,9 @@ INSERT IGNORE INTO api_ui_app_nav_item(id, app_id,name,url,type_id,solution_id) 
 
 INSERT IGNORE INTO api_ui_app_nav_item(id, app_id,name,url,type_id,solution_id) VALUES (
 10023,10001,'Fähigkeiten','/ui/v1.0/data/view/iot_datapoint_capability/default',1,10000);
+
+INSERT IGNORE INTO api_ui_app_nav_item(id, app_id,name,url,type_id,solution_id) VALUES (
+10024,10001,'Energiezähler','/ui/v1.0/data/view/iot_energy_counter/default',1,10000);
 
 
 INSERT IGNORE INTO api_mqtt_message_bus (id, topic, regex, alias, solution_id) VALUES (100000001, '+/rpc', '^shelly.*/rpc$', 'iot_shelly/',10000);
@@ -2428,6 +2480,34 @@ INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,soluti
     <select>
         <field name="id" table_alias="c" alias="id"/>
         <field name="name" table_alias="c" alias="name"/>
+    </select>
+</restapi>');
+
+
+/* iot_energy_counter */
+INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,solution_id,fetch_xml) VALUES (
+10046,'LISTVIEW','default',10036,'id',10000,'<restapi type="select">
+    <table name="iot_energy_counter" alias="c"/>
+    <filter type="or">
+        <condition field="name" alias="d" value="$$query$$" operator="$$operator$$"/>
+        <condition field="sensor_id" alias="c" value="$$query$$" operator="$$operator$$"/>
+    </filter>
+    <joins>
+        <join type="inner" table="iot_device" alias="d" condition="c.device_id=d.id"/>
+    </joins>
+    <orderby>
+        <field name="name" alias="d" sort="ASC"/>
+        <field name="channel" alias="c" sort="ASC"/>
+    </orderby>
+    <select>
+        <field name="id" table_alias="c" alias="id" header="ID"/>
+        <field name="name" table_alias="d" alias="device_name" header="Gerät"/>
+        <field name="channel" table_alias="c" alias="channel" header="Kanal"/>
+        <field name="sensor_id" table_alias="c" alias="sensor_id" header="Sensor"/>
+        <field name="last_total" table_alias="c" alias="last_total" header="Zählerstand (Wh)"/>
+        <field name="hour_wh" table_alias="c" alias="hour_wh" header="Laufende Stunde (Wh)"/>
+        <field name="last_on" table_alias="c" alias="last_on" header="Letzte Meldung"/>
+        <field name="is_enabled" table_alias="c" alias="is_enabled" header="Aktiv"/>
     </select>
 </restapi>');
 

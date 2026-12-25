@@ -668,6 +668,8 @@ Nächste freie ID am 19.12.2026: 10000052.
 | 10000064 | `iot_datapoint_publish_state` | `iot_datapoint` | `update` | `after` (6.5, Sortierung 200) |
 | 10000065 | `iot_datapoint_publish_state` | `iot_datapoint` | `delete` | `after` (6.5, Sortierung 200) |
 | 10000066 | `iot_datapoint_set` | `iot_datapoint_set` | `execute` | `before` (6.6) |
+| 10000067 | `iot_plugin_shelly_bthome` | `iot_shelly_bthome` | `mqtt_message` | `after` (6.1.2) |
+| 10000068 | `iot_plugin_shelly_energy` | `iot_shelly_events` | `mqtt_message` | `after` (Sortierung 200, `docs/energy-counter.md`) |
 
 ## 7. Metadaten in der restapi
 
