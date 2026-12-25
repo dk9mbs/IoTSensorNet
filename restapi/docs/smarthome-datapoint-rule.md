@@ -129,6 +129,31 @@ Die Basis meldet jeden Rauchmelder (Modell XS01-M, im Haus 12 Stück) mit fünf 
 | `battery` | Batterie schwach | `Low` / `Normal` |
 | `lifeend` | Lebensende erreicht | `EOL` / `Normal` |
 | `online` | Funkverbindung zur Basis | `Online` / `Offline` |
+
+### 3.4 Spuren: Schalten vor Messwerten
+
+`msgservice` arbeitet die Meldungen eines Broker-Profils nacheinander ab. Alle Shellys melden zur vollen Minute gleichzeitig ihre Zählerstände, X-Sense etwa alle 5 Minuten alle Melder auf einmal. Ein Tastendruck wartet dann mehrere Sekunden. Deshalb laufen die Meldungen in getrennten Spuren, jede ein eigenes Profil in `api_mqtt_broker` auf denselben Mosquitto (`docs/mqtt-relay.md` der restapi, 6.4):
+
+| Profil | Einträge im Message-Bus |
+|---|---|
+| `smarthome` | 100000004 mit `payload_regex` (Schalten, Tastendrücke), 100000005 |
+| `smarthome_ble` | 100000007 (BTHome: Fenster, Bewegung, Wall Switch), Profil von Hand anlegen |
+| `smarthome_sensor` | 100000006 (X-Sense), 100000008 (Shelly: Zählerstände und Antworten) |
+
+Voraussetzung ist eine restapi mit dem Feld `payload_regex`. Das `install.sql` legt das Profil `smarthome_sensor` und den Eintrag 100000008 inaktiv an. Solange sie nicht eingeschaltet sind, bleibt alles wie bisher. **Einschalten:**
+
+1. Profil `smarthome_sensor` wie `smarthome` ausfüllen, aber mit eigener `client_id` (oder leer), und aktivieren.
+2. Den Filter setzen und den zweiten Eintrag aktivieren, immer beides zusammen. Ohne den Filter liefen Zählerstände doppelt, ohne den zweiten Eintrag gingen sie verloren:
+
+```sql
+UPDATE api_mqtt_message_bus SET payload_regex='"method":\\s*"Notify\\w*".*"(output|events)":' WHERE id=100000004;
+UPDATE api_mqtt_message_bus SET is_enabled=-1 WHERE id=100000008;
+```
+
+3. `msgservice` neu starten.
+
+Im UI eingetragen steht in den Ausdrücken nur ein Backslash (`\s`, `\w`), der doppelte gehört zur SQL-Schreibweise.
+
 ## 4. Datenmodell
 
 ### 4.1 Neue Tabelle `iot_datapoint` (logische Datenpunkte)
