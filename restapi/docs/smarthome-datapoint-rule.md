@@ -137,10 +137,10 @@ Die Basis meldet jeden Rauchmelder (Modell XS01-M, im Haus 12 Stück) mit fünf 
 | Profil | Einträge im Message-Bus |
 |---|---|
 | `smarthome` | 100000004 mit `payload_regex` (Schalten, Tastendrücke), 100000005 |
-| `smarthome_ble` | 100000007 (BTHome: Fenster, Bewegung, Wall Switch), Profil von Hand anlegen |
+| `smarthome_ble` | 100000007 (BTHome: Fenster, Bewegung, Wall Switch) |
 | `smarthome_sensor` | 100000006 (X-Sense), 100000008 (Shelly: Zählerstände und Antworten) |
 
-Voraussetzung ist eine restapi mit dem Feld `payload_regex`. Das `install.sql` legt das Profil `smarthome_sensor` und den Eintrag 100000008 inaktiv an. Solange sie nicht eingeschaltet sind, bleibt alles wie bisher. **Einschalten:**
+Voraussetzung ist eine restapi mit dem Feld `payload_regex`. Das `install.sql` legt die Profile `smarthome_ble` und `smarthome_sensor` sowie den Eintrag 100000008 inaktiv an; 100000007 bleibt zunächst auf `smarthome`. Solange sie nicht eingeschaltet sind, bleibt alles wie bisher. **Einschalten:**
 
 1. Profil `smarthome_sensor` wie `smarthome` ausfüllen, aber mit eigener `client_id` (oder leer), und aktivieren.
 2. Den Filter setzen und den zweiten Eintrag aktivieren, immer beides zusammen. Ohne den Filter liefen Zählerstände doppelt, ohne den zweiten Eintrag gingen sie verloren:
@@ -151,6 +151,18 @@ UPDATE api_mqtt_message_bus SET is_enabled=-1 WHERE id=100000008;
 ```
 
 3. `msgservice` neu starten.
+
+**BTHome in die eigene Spur legen:** Die Zugangsdaten aus `smarthome` übernehmen (die `client_id` bleibt leer, sonst trennen sich beide Verbindungen gegenseitig), dann den Eintrag umhängen und `msgservice` neu starten:
+
+```sql
+INSERT INTO api_mqtt_broker (id, name, host, port, use_tls, ca_file, username, password, keepalive, qos, run_as_user_id, is_enabled, solution_id)
+    SELECT 'smarthome_ble', 'Smarthome Bluetooth (interner Mosquitto)', host, port, use_tls, ca_file, username, password, keepalive, qos, run_as_user_id, -1, 10000
+    FROM api_mqtt_broker s WHERE s.id='smarthome' AND s.host<>''
+    ON DUPLICATE KEY UPDATE host=s.host, port=s.port, use_tls=s.use_tls, ca_file=s.ca_file, username=s.username, password=s.password,
+        keepalive=s.keepalive, qos=s.qos, run_as_user_id=s.run_as_user_id, is_enabled=-1;
+UPDATE api_mqtt_message_bus SET broker_id='smarthome_ble' WHERE id=100000007
+    AND EXISTS (SELECT 1 FROM api_mqtt_broker WHERE id='smarthome_ble' AND is_enabled=-1 AND host<>'');
+```
 
 Im UI eingetragen steht in den Ausdrücken nur ein Backslash (`\s`, `\w`), der doppelte gehört zur SQL-Schreibweise.
 

@@ -1631,8 +1631,9 @@ INSERT IGNORE INTO api_mqtt_message_bus (id, topic, regex, alias, broker_id, sol
 INSERT IGNORE INTO api_mqtt_message_bus (id, topic, regex, alias, broker_id, solution_id)
     VALUES (100000007, '+/events/ble', '^[^/]+/events/ble$', 'iot_shelly_bthome/', 'smarthome', 10000);
 
--- Smarthome: zweite Spur auf denselben Broker für alles, was warten darf (docs/smarthome-datapoint-rule.md, 3.4).
--- Profil leer und inaktiv, Eintrag inaktiv: erst nach der Einrichtung einschalten.
+-- Smarthome: weitere Spuren auf denselben Broker, für Bluetooth und für alles, was warten darf (docs/smarthome-datapoint-rule.md, 3.4).
+-- Profile leer und inaktiv, Eintrag inaktiv: erst nach der Einrichtung einschalten.
+INSERT IGNORE INTO api_mqtt_broker (id, name, host, is_enabled, solution_id) VALUES ('smarthome_ble', 'Smarthome Bluetooth (interner Mosquitto)', '', 0, 10000);
 INSERT IGNORE INTO api_mqtt_broker (id, name, host, is_enabled, solution_id) VALUES ('smarthome_sensor', 'Smarthome Sensoren (interner Mosquitto)', '', 0, 10000);
 INSERT IGNORE INTO api_mqtt_message_bus (id, topic, regex, payload_regex, alias, broker_id, is_enabled, solution_id)
     VALUES (100000008, '+/events/rpc', '^shelly.*/events/rpc$', '^(?!.*"method":\\s*"Notify\\w*".*"(output|events)":)', 'iot_shelly_events/', 'smarthome_sensor', 0, 10000);
