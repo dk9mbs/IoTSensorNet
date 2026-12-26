@@ -687,6 +687,7 @@ CREATE TABLE IF NOT EXISTS iot_energy_counter(
     id int NOT NULL AUTO_INCREMENT,
     device_id varchar(250) NOT NULL COMMENT 'Shelly, references iot_device',
     channel varchar(50) NOT NULL DEFAULT '0' COMMENT 'number of the component, e.g. 0 for pm1:0',
+    device_channel_id int NULL COMMENT 'references iot_device_channel, sets device_id and channel, without it nothing is counted',
     sensor_id varchar(250) NOT NULL COMMENT 'consumption per hour in kWh, references iot_sensor',
     last_total decimal(15,3) NULL COMMENT 'last counter in Wh',
     last_ts decimal(15,3) NULL COMMENT 'time of the last counter (unix time of the Shelly)',
@@ -700,8 +701,16 @@ CREATE TABLE IF NOT EXISTS iot_energy_counter(
     UNIQUE KEY unique_key_iot_energy_counter_sensor (sensor_id),
     UNIQUE KEY unique_key_iot_energy_counter_sys_row_id (sys_row_id),
     CONSTRAINT fk_iot_energy_counter_device_id FOREIGN KEY(device_id) REFERENCES iot_device(id),
+    CONSTRAINT fk_iot_energy_counter_device_channel_id FOREIGN KEY(device_channel_id) REFERENCES iot_device_channel(id),
     CONSTRAINT fk_iot_energy_counter_sensor_id FOREIGN KEY(sensor_id) REFERENCES iot_sensor(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
+/* existing installations: counter chosen from iot_device_channel (plugin iot_energy_counter_channel), existing rows are linked */
+ALTER TABLE iot_energy_counter ADD COLUMN IF NOT EXISTS device_channel_id int NULL COMMENT 'references iot_device_channel, sets device_id and channel, without it nothing is counted' AFTER channel;
+ALTER TABLE iot_energy_counter ADD CONSTRAINT fk_iot_energy_counter_device_channel_id FOREIGN KEY IF NOT EXISTS (device_channel_id) REFERENCES iot_device_channel (id);
+UPDATE iot_energy_counter SET device_channel_id=(SELECT MIN(c.id) FROM iot_device_channel c
+    WHERE c.device_id=iot_energy_counter.device_id AND c.channel=iot_energy_counter.channel)
+    WHERE device_channel_id IS NULL;
 
 /* Agenten-Tabellen auf utf8mb4 (Meldungen enthalten Emojis mit 4 Byte).
    Fuer bestehende Installationen. MariaDB aendert keine Spalte, die in einem
@@ -1123,8 +1132,11 @@ call api_proc_create_table_field_instance(10033,1700, 'created_on','Erstellt am'
 
 /* iot_energy_counter */
 call api_proc_create_table_field_instance(10036,100, 'id','ID','int',14,'{"disabled": true}', @out_value);
-call api_proc_create_table_field_instance(10036,200, 'device_id','Gerät (Shelly)','string',@control_search,'{"disabled": false}', @out_value);
-call api_proc_create_table_field_instance(10036,300, 'channel','Kanal','string',1,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10036,150, 'device_channel_id','Gerätekanal (Shelly)','int',@control_search,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10036,200, 'device_id','Gerät (Shelly)','string',@control_search,'{"disabled": true}', @out_value);
+call api_proc_create_table_field_instance(10036,300, 'channel','Kanal','string',1,'{"disabled": true}', @out_value);
+/* existing installations: device and channel come from the device channel */
+UPDATE api_table_field SET control_config='{"disabled": true}' WHERE table_id=10036 AND name IN ('device_id','channel');
 call api_proc_create_table_field_instance(10036,400, 'sensor_id','Sensor (kWh je Stunde)','string',@control_search,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10036,500, 'last_total','Letzter Zählerstand (Wh)','string',1,'{"disabled": true}', @out_value);
 call api_proc_create_table_field_instance(10036,600, 'last_on','Letzte Meldung','datetime',9,'{"disabled": true}', @out_value);
@@ -1558,6 +1570,11 @@ INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type
 /* sorting 200: after switching */
 INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
     VALUES (10000068,'iot_plugin_shelly_energy','iot_shelly_events','mqtt_message','after',200,0,10000);
+
+INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
+    VALUES (10000069,'iot_energy_counter_channel','iot_energy_counter','insert','before',100,0,10000);
+INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
+    VALUES (10000070,'iot_energy_counter_channel','iot_energy_counter','update','before',100,0,10000);
 
 INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
     VALUES (10000058,'iot_datapoint_pending_timeout','$timer_every_minute','execute','after',100,0,10000);
