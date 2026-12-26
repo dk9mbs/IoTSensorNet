@@ -44,7 +44,7 @@ Gelesen werden `aenergy.total` (Schalter und PM-Geräte) und `total_act_energy` 
 | 14:20 (nach Stromausfall) | 8 | 8 | 28 |
 | 15:00 | 30 | 22 | 50, gespeichert als 0,050 kWh für 14:00 |
 
-Eine Meldung, die älter ist als die letzte, wird übergangen. Meldet ein Shelly keine gültige Uhrzeit (nach einem Stromausfall, bis die Zeit abgeglichen ist), gilt die Empfangszeit.
+Eine Meldung, die älter ist als die letzte, wird übergangen. Hat ein Shelly keine gültige Uhrzeit (nach einem Neustart, bis die Zeit abgeglichen ist), gilt die Empfangszeit. Man erkennt das an einem fehlenden oder unsinnigen `ts` oder an `sys.unixtime` = `null` in `NotifyFullStatus`; `ts` stammt dann noch aus der Zeit vor dem Neustart.
 
 ## Grenzen
 

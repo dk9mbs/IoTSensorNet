@@ -30,7 +30,7 @@ def execute(context, plugin_context, params, api):
     if totals=={}:
         return
 
-    ts=_timestamp(status.get('ts'))
+    ts=_timestamp(status)
     for counter in _read_counters(api, data['src']):
         if counter['channel'] in totals:
             _count(api, counter, totals[counter['channel']], ts)
@@ -51,9 +51,17 @@ def _read_totals(status):
             result[str(key).split(":", 1)[1]]=float(total)
     return result
 
-# without a valid clock (after a power failure until the time is synchronized) the time of receipt
-def _timestamp(ts):
+#
+# Without a valid clock (after a restart until the time is synchronized) the
+# time of receipt. NotifyFullStatus then has sys.unixtime null, but a ts from
+# the time before the restart.
+#
+def _timestamp(status):
     now=time.time()
+    ts=status.get('ts')
+    sys=status.get('sys')
+    if isinstance(sys, dict) and 'unixtime' in sys and sys['unixtime']==None:
+        return now
     if not isinstance(ts, (int, float)) or ts<1600000000 or ts>now+MAX_FUTURE_SEC:
         return now
     return float(ts)
