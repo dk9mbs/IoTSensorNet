@@ -119,13 +119,13 @@ def read_device_channel(api, channel_id):
     return rs.get_result()
 
 #
-# Copies device_id and channel of a device channel to all datapoints
-# linked to it (device_channel_id).
+# Copies device_id and channel of a device channel to all rows linked to it
+# (device_channel_id): datapoints or energy counters.
 #
-def set_origin_of_channel(api, channel):
+def set_origin_of_channel(api, channel, table="iot_datapoint"):
     fetch=f"""
     <restapi type="update">
-        <table name="iot_datapoint"/>
+        <table name="{table}"/>
         <fields>
             <field name="device_id" value="{api.db.escape(channel['device_id'])}"/>
             <field name="channel" value="{api.db.escape(channel['channel'])}"/>

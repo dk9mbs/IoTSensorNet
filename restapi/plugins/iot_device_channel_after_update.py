@@ -3,7 +3,8 @@ import iot_lib_datapoint as datapoints
 #
 # after iot_device_channel/update (docs/smarthome-datapoint-rule.md, 4.1):
 # if device_id or channel of a device channel changes (e.g. a replaced
-# Shelly), the linked datapoints (device_channel_id) take the new values.
+# Shelly), the linked datapoints and energy counters (device_channel_id) take
+# the new values.
 # Other changes (name, channel_value of the status) do nothing.
 #
 
@@ -21,6 +22,7 @@ def execute(context, plugin_context, params, api):
         channel=datapoints.read_device_channel(api, channel_id)
         if channel!=None:
             datapoints.set_origin_of_channel(api, channel)
+            datapoints.set_origin_of_channel(api, channel, "iot_energy_counter")
 
 # without old_value (update of several records) it counts as changed
 def _changed(field):

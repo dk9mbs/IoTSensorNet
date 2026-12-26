@@ -4,8 +4,8 @@ import time
 #
 # mqtt_message iot_shelly_events (docs/energy-counter.md): consumption per hour
 # from the energy counters of the Shellys. Only counters with a row in
-# iot_energy_counter are used, the row holds the last counter and the
-# consumption of the current hour.
+# iot_energy_counter and a device channel are used, the row holds the last
+# counter and the consumption of the current hour.
 #
 # The first message of a new hour closes the old one: its increase still counts
 # for the old hour, nothing is divided. A counter lower than the last one was
@@ -94,6 +94,7 @@ def _read_counters(api, device_id):
         <filter type="and">
             <condition field="device_id" alias="c" value="{api.db.escape(device_id)}"/>
             <condition field="is_enabled" alias="c" value="-1"/>
+            <condition field="device_channel_id" alias="c" operator="notnull"/>
         </filter>
     </restapi>
     """

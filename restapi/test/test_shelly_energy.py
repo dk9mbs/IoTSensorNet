@@ -23,7 +23,8 @@ class TestShellyEnergy(unittest.TestCase):
         self._cleanup()
         self._insert("iot_device", id=DEVICE, name=DEVICE, vendor_id="shelly", address="0.0.0.0")
         self._insert("iot_sensor", id=SENSOR, alias=SENSOR, description=SENSOR, unit="kWh")
-        self._insert("iot_energy_counter", device_id=DEVICE, channel="0", sensor_id=SENSOR, is_enabled=-1)
+        self.channel=self._insert("iot_device_channel", name="ENERGYTEST 0", device_id=DEVICE, channel="0")
+        self.counter=self._insert("iot_energy_counter", device_channel_id=self.channel, sensor_id=SENSOR, is_enabled=-1)
 
     def tearDown(self):
         self._cleanup()
@@ -35,11 +36,17 @@ class TestShellyEnergy(unittest.TestCase):
 
     def _insert(self, table, **values):
         fields="".join(f'<field name="{k}" value="{v}"/>' for k, v in values.items())
-        self._exec(f'<restapi type="insert"><table name="{table}"/><fields>{fields}</fields></restapi>')
+        rs=self._exec(f'<restapi type="insert"><table name="{table}"/><fields>{fields}</fields></restapi>')
+        return rs.get_inserted_id()
+
+    def _update(self, table, id, **values):
+        fields="".join(f'<field name="{k}" value="{v}"/>' for k, v in values.items())
+        self._exec(f"""<restapi type="update"><table name="{table}"/><fields>{fields}</fields>
+            <filter><condition field="id" value="{id}"/></filter></restapi>""")
 
     def _cleanup(self):
         for table, field in (("iot_energy_counter", "device_id"), ("iot_sensor_data", "sensor_id"),
-                ("iot_sensor_routing", "external_sensor_id"), ("iot_sensor", "id"), ("iot_device", "id")):
+                ("iot_sensor_routing", "external_sensor_id"), ("iot_sensor", "id"), ("iot_device_channel", "device_id"), ("iot_device", "id")):
             self._exec(f"""<restapi type="delete"><table name="{table}"/>
                 <filter><condition field="{field}" value="ENERGYTEST%" operator="like"/></filter></restapi>""", fetch_mode=-1)
 
@@ -120,6 +127,56 @@ class TestShellyEnergy(unittest.TestCase):
         self._exec(f"""<restapi type="update"><table name="iot_energy_counter"/><fields><field name="is_enabled" value="0"/></fields>
             <filter><condition field="device_id" value="{DEVICE}"/></filter></restapi>""")
         self._send(100, HOUR)
+        self.assertIn(self._counter()['last_total'], (None, ""))
+
+    # --- device channel ---
+
+    def test_channel_sets_device_and_channel(self):
+        self.assertEqual((self._counter()['device_id'], self._counter()['channel']), (DEVICE, "0"))
+
+        # another meter: the last counter is cleared, the next message is only remembered
+        self._send(5000, HOUR)
+        self._send(5020, HOUR+60)
+        other=self._insert("iot_device_channel", name="ENERGYTEST 1", device_id=DEVICE, channel="1")
+        self._update("iot_energy_counter", self.counter, device_channel_id=other)
+        self.assertEqual(self._counter()['channel'], "1")
+        self.assertIn(self._counter()['last_total'], (None, ""))
+        self.assertEqual(float(self._counter()['hour_wh']), 0)
+
+        self._send(900000, HOUR+120, "switch:1")
+        self.assertEqual(float(self._counter()['last_total']), 900000)
+        self.assertEqual(float(self._counter()['hour_wh']), 0)
+
+    def test_same_channel_keeps_counter(self):
+        self._send(5000, HOUR)
+        self._send(5020, HOUR+60)
+        self._update("iot_energy_counter", self.counter, device_channel_id=self.channel, is_enabled=-1)
+        self.assertEqual(float(self._counter()['last_total']), 5020)
+        self.assertEqual(float(self._counter()['hour_wh']), 20)
+
+    def test_counter_of_the_form_is_ignored(self):
+        self._send(5000, HOUR)
+        self._send(5020, HOUR+60)
+        self._update("iot_energy_counter", self.counter, device_channel_id=self.channel, device_id=DEVICE, channel="0",
+            last_total=5000, last_ts=HOUR, hour_wh=0)
+        self.assertEqual(float(self._counter()['last_total']), 5020)
+        self.assertEqual(float(self._counter()['hour_wh']), 20)
+
+    def test_channel_is_required(self):
+        for values in ({"device_channel_id": -1}, {"device_channel_id": ""}, {"device_id": DEVICE, "channel": "5"}):
+            with self.assertRaises(Exception) as raised:
+                self._insert("iot_energy_counter", sensor_id="ENERGYTEST2_KWh", **values)
+            self.assertIn("evice", str(raised.exception))
+        with self.assertRaises(Exception):
+            self._update("iot_energy_counter", self.counter, device_channel_id="")
+        self.assertEqual(self._counter()['device_channel_id'], self.channel)
+
+    def test_changed_device_channel_is_copied(self):
+        self._send(5000, HOUR)
+        self._update("iot_device_channel", self.channel, name="ENERGYTEST neu")
+        self.assertEqual(float(self._counter()['last_total']), 5000)
+        self._update("iot_device_channel", self.channel, channel="3")
+        self.assertEqual(self._counter()['channel'], "3")
         self.assertIn(self._counter()['last_total'], (None, ""))
 
 if __name__=='__main__':

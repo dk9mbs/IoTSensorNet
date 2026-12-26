@@ -8,10 +8,16 @@ In der App „IoT Smarthome“ unter „Energiezähler“ eine Zeile je Zähler 
 
 | Feld | Bedeutung |
 |---|---|
-| `device_id` | Shelly (`iot_device`) |
-| `channel` | Nummer der Komponente, `0` bei `switch:0`, `pm1:0` oder `em1data:0` |
+| `device_channel_id` | Kanal des Shellys (`iot_device_channel`), Pflicht |
 | `sensor_id` | Sensor für die Stundenwerte in kWh, muss vorhanden sein |
 | `is_enabled` | Aktiv |
+
+Gemessen wird nur über einen Kanal. Das Plugin `iot_energy_counter_channel` (vor `insert`/`update`, 10000069 und 10000070) übernimmt `device_id` und `channel` aus dem gewählten Kanal, im Formular sind beide nur lesbar:
+
+- Ein leerer oder unbekannter Kanal wird abgelehnt. Zeilen ohne Kanal aus einer älteren Version werden nicht ausgewertet; `install.sql` verknüpft sie, wenn es den passenden Kanal gibt.
+- Ändern sich Gerät oder Kanal, gehört der letzte Stand zu einem anderen Zähler. Er wird geleert, die nächste Meldung wird nur gemerkt, und die angefangene Stunde entfällt.
+- Bei einem Gerätetausch in `iot_device_channel` zieht `iot_device_channel_after_update` die Zeile nach.
+- Die Kanalnummer entspricht der Nummer der Komponente in der Meldung, `0` bei `switch:0`, `pm1:0` oder `em1data:0`. Schaltkanäle legt `iot_plugin_shelly_notify_status` an, Kanäle reiner Messgeräte (PM, EM) legt man von Hand an.
 
 Der Shelly muss am Broker `smarthome` hängen und seinen Status per MQTT melden (`<Präfix>/events/rpc`).
 
