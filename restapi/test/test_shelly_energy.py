@@ -111,6 +111,20 @@ class TestShellyEnergy(unittest.TestCase):
             self._send(5010, ts)
             self.assertAlmostEqual(float(self._counter()['last_ts']), time.time(), delta=30)
 
+    def test_full_status_after_restart(self):
+        # clock not synchronized: ts of the time before the restart, sys.unixtime null
+        params={"ts": HOUR, "pm1:0": {"id": 0, "aenergy": {"total": 824872.819}}, "sys": {"time": None, "unixtime": None, "uptime": 5}}
+        data={"src": DEVICE, "method": "NotifyFullStatus", "params": params}
+        call_plugin(iot_plugin_shelly_energy.execute, self.context, {}, {"topic": "x", "data": data})
+        self.assertAlmostEqual(float(self._counter()['last_ts']), time.time(), delta=30)
+        self.assertEqual(self._values(), [])
+
+        # synchronized: ts of the Shelly
+        params['ts']=time.time()+5
+        params['sys']['unixtime']=int(params['ts'])
+        call_plugin(iot_plugin_shelly_energy.execute, self.context, {}, {"topic": "x", "data": data})
+        self.assertAlmostEqual(float(self._counter()['last_ts']), params['ts'], places=2)
+
     def test_em1data(self):
         self._send(100, HOUR, "em1data:0")
         self._send(150, HOUR+3600, "em1data:0")
