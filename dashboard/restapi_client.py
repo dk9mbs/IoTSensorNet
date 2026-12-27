@@ -8,6 +8,8 @@ import time
 
 import requests
 
+from widgets import read_widgets
+
 logger=logging.getLogger(__name__)
 
 TIMEOUT_SEC=15
@@ -23,7 +25,9 @@ SUFFIXES={
 
 
 class RestApiError(Exception):
-    pass
+    def __init__(self, message, status_code=None):
+        super().__init__(message)
+        self.status_code=status_code
 
 
 class RestApiClient(object):
@@ -39,16 +43,16 @@ class RestApiClient(object):
             self._local.session.headers['apikey']=self._apikey
         return self._local.session
 
-    def _request(self, method, path, **kwargs):
+    def _request(self, method, path, area="data", **kwargs):
         try:
-            response=self._session().request(method, f"{self._url}/api/v1.0/data/{path}",
+            response=self._session().request(method, f"{self._url}/api/v1.0/{area}/{path}",
                 timeout=TIMEOUT_SEC, allow_redirects=False, **kwargs)
         except requests.RequestException as err:
             raise RestApiError(f"restapi not reachable: {err.__class__.__name__}")
         if response.status_code!=200:
             # may be an expired login, next request starts with a new one
             del self._local.session
-            raise RestApiError(f"{method} {path}: HTTP {response.status_code}")
+            raise RestApiError(f"{method} {path}: HTTP {response.status_code}", response.status_code)
         try:
             return response.json()
         except ValueError:
@@ -76,6 +80,15 @@ class RestApiClient(object):
         if not isinstance(row, dict) or 'ack_state' not in row:
             raise RestApiError(f"GET iot_datapoint/{datapoint_id}: record expected")
         return to_datapoint(row)
+
+    # Tiles of all installed solutions, none if no solution has registered the action
+    def read_widgets(self):
+        try:
+            return read_widgets(self._request("POST", "iot_dashboard_get_widgets", area="action", json={}))
+        except RestApiError as err:
+            if err.status_code==404:
+                return []
+            raise
 
     def read_sensors(self, extra):
         result=[]
@@ -131,6 +144,33 @@ class Refresher(threading.Thread):
         except Exception:
             logger.exception("Refresh failed")
             self._store.set_status("restapi", False)
+        return False
+
+
+# Tiles of other solutions. On its own: a problem here must not disturb the
+# datapoints. Not so often, each run is logged in api_process_log.
+class WidgetRefresher(threading.Thread):
+    RETRY_SEC=60
+
+    def __init__(self, client, store, interval_sec):
+        super().__init__(name="widgets", daemon=True)
+        self._client=client
+        self._store=store
+        self._interval=interval_sec
+
+    def run(self):
+        while True:
+            time.sleep(self._interval if self.refresh() else min(self.RETRY_SEC, self._interval))
+
+    # After an error the last tiles stay
+    def refresh(self):
+        try:
+            self._store.set_widgets(self._client.read_widgets())
+            return True
+        except RestApiError as err:
+            logger.error(f"Widgets: {err}")
+        except Exception:
+            logger.exception("Widgets failed")
         return False
 
 

@@ -2,7 +2,8 @@
     "restapi": {
         "url": "http://127.0.0.1:5000",
         "apikey": "",
-        "refresh_sec": 60
+        "refresh_sec": 60,
+        "widgets_refresh_sec": 900
     },
     "mqtt": {
         "host": "127.0.0.1",

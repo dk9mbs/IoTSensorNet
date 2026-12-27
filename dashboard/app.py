@@ -17,7 +17,7 @@ import time
 from flask import Flask, Response, abort, jsonify, render_template, request
 
 from mqtt_listener import MqttListener
-from restapi_client import Refresher, RestApiClient, RestApiError, Watcher
+from restapi_client import Refresher, RestApiClient, RestApiError, Watcher, WidgetRefresher
 from store import Store, WORDS
 
 logger=logging.getLogger(__name__)
@@ -53,6 +53,7 @@ def create_app(config=None, start=True, store=None, client=None, watcher=None):
         for room in layout['rooms'].values():
             extra.update(room.values())
         Refresher(client, store, extra, config['restapi'].get('refresh_sec', 60)).start()
+        WidgetRefresher(client, store, config['restapi'].get('widgets_refresh_sec', 900)).start()
         listener.start()
 
     # There is no login: only clients of the home network, and only with an IP

@@ -36,6 +36,12 @@ main{min-width:0}
 .name{font-weight:500}
 .open svg{stroke:var(--on)}.open .right{color:var(--on)}
 .right{text-align:right;white-space:nowrap}
+/* tiles of other solutions */
+.widgets{margin-bottom:16px}
+.widgets .room-head{margin-bottom:8px}
+.dot{flex:none;width:18px;height:18px;border:2px solid var(--muted);border-radius:50%}
+.state-ok .name{color:var(--on)}.state-warn .name,.state-alarm .name{color:var(--nack)}
+.state-alarm .name{font-weight:700}
 .switch{flex:none;width:60px;height:44px;padding:0;border:0;background:none;display:flex;align-items:center;justify-content:center}
 .switch span{width:54px;height:30px;padding:0 3px;border:2px solid var(--c,var(--idle));border-radius:15px;display:flex;align-items:center}
 .switch i{width:20px;height:20px;border-radius:50%;background:var(--c,var(--idle))}
@@ -82,7 +88,9 @@ header{display:contents}
 .room{flex:var(--n) 1 max(270px,calc(var(--n)*210px + 16px));max-width:100%;padding:12px 14px 14px}
 .items{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,198px),1fr));gap:12px}
 .items .row{display:grid;grid-template-columns:1fr auto;grid-template-rows:44px auto;align-content:start;gap:4px 8px;padding:8px 8px 12px 14px;border:1px solid var(--line);border-radius:10px}
-.items .row svg{grid-area:1/1;align-self:center}
+.items .row svg,.items .dot{grid-area:1/1;align-self:center}
+.widgets{margin-bottom:12px}
+.widgets .row:not(:has(.dot)):not(:has(.right)){grid-template-rows:0 auto}
 .items .switch,.items .right{grid-area:1/2;align-self:center}
 .items .right{padding-right:6px}
 .items .grow{grid-area:2/1/3/3;align-self:start}

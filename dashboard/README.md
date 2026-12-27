@@ -21,6 +21,43 @@ Der API-Key und der MQTT-Benutzer bleiben auf dem Server. Der Broker braucht des
 - Thermostate werden nur angezeigt. Erkannt werden sie an der Sensor-ID (`TRV_…_CURRENT`, `_TARGET`, `_BATTERY`), der Raum kommt aus `iot_sensor.room_id`.
 - Rauchmelder werden an `…_smokealarm`, `_smokefault`, `_battery`, `_lifeend` und `_online` erkannt. „Kein Alarm“ steht nur da, wenn jeder Melder online ist und sich in den letzten 120 Minuten gemeldet hat (`smoke_max_age_min`). Die Anzeige ersetzt keinen Rauchmelder und verschickt keinen Alarm.
 
+## Kacheln anderer Lösungen
+
+Andere Lösungen der restapi können eigene Kacheln anzeigen, z. B. der Müllkalender. Das Dashboard kennt diese Lösungen nicht: Es ruft alle 15 Minuten (`widgets_refresh_sec`) die Aktion `iot_dashboard_get_widgets` auf und zeigt, was sie liefert. Ist die Lösung nicht installiert, fehlt nur ihre Kachel. Die Kacheln stehen in der Ansicht „Alle“ über den Räumen.
+
+Eine Lösung trägt dafür ein Plugin in `api_event_handler` ein (`publisher=iot_dashboard_get_widgets`, `event=execute`, `type=before`, `run_async=0`). Es **hängt** seine Kachel an, damit die der anderen Lösungen bleiben:
+
+```python
+def config():
+    return {"raise_exception": False}     # ein Fehler darf die anderen Kacheln nicht verhindern
+
+def execute(context, plugin_context, params, api):
+    params['output'].setdefault('widgets', []).append({
+        "type": "list", "title": "Müllabfuhr", "sorting": 100,
+        "summary": "Morgen: Restabfall",
+        "items": [{"text": "Restabfall", "note": "bis 240l", "date": "2026-12-30", "color": "#2F4F4F"}]})
+```
+
+| Feld der Kachel | Bedeutung |
+|---|---|
+| `title` | Überschrift, Pflicht |
+| `type` | Darstellung, bisher nur `list` (Vorgabe). Kacheln mit unbekanntem Typ werden weggelassen |
+| `sorting` | Reihenfolge, Vorgabe 100 |
+| `summary` | kurzer Text für den Hausstatus. Ob und wann er da steht, entscheidet das Plugin |
+| `items` | Zeilen, höchstens 50 |
+
+| Feld der Zeile | Bedeutung |
+|---|---|
+| `text` | Hauptzeile, Pflicht |
+| `note` | kleine Zeile darunter |
+| `value` | fertig formatierter Wert rechts, z. B. `1.234,50 €` |
+| `date` | Datum `JJJJ-MM-TT`, wird als „Morgen“ oder „in 3 Tagen“ mit Wochentag angezeigt |
+| `color` | Farbpunkt, `#RRGGBB` |
+| `state` | `ok`, `warn` oder `alarm`, hebt die Zeile hervor |
+
+- Es sind nur Daten erlaubt, HTML wird als Text angezeigt. Texte werden nach 200 Zeichen abgeschnitten.
+- Das Plugin liest mit den Rechten des Dashboard-Benutzers `IoTSrv`. Die Lösung muss dessen Gruppe 10000 das Leserecht auf ihre Tabellen geben.
+
 ## Voraussetzungen
 
 - Python 3.10 oder neuer
@@ -63,6 +100,7 @@ mosquitto_sub -h <broker> -u <user> -P <passwort> -v -t 'restapi/+/solution/iot/
 
 | Schlüssel | Bedeutung |
 |---|---|
+| `restapi.widgets_refresh_sec` | Abstand in Sekunden für die Kacheln anderer Lösungen, Vorgabe 900 |
 | `instance` | Instanz-ID der restapi (`instance.id` in deren `config.py`), Teil der Topics |
 | `rooms` | je `iot_room.id` der Sensor für Temperatur und Feuchte. Ohne Eintrag kommt die Temperatur vom Thermostat |
 | `header` | weitere Werte in der Kopfzeile |
