@@ -21,6 +21,7 @@ class Store(object):
         self._rooms=[]
         self._datapoints={}
         self._sensors={}
+        self._widgets=[]
         self._changed={}
         self._feed=collections.deque(maxlen=FEED_SIZE)
         self._status={"mqtt": False, "restapi": False, "loaded": False, "mqtt_hint": None}
@@ -58,6 +59,7 @@ class Store(object):
             "rooms": list(self._rooms),
             "datapoints": list(self._datapoints.values()),
             "sensors": list(self._sensors.values()),
+            "widgets": list(self._widgets),
             "feed": list(self._feed),
         }
 
@@ -76,6 +78,12 @@ class Store(object):
             if self._status[name]!=value:
                 self._status[name]=value
                 self._send("status", dict(self._status))
+
+    def set_widgets(self, widgets):
+        with self._lock:
+            if self._widgets!=widgets:
+                self._widgets=widgets
+                self._send("widgets", widgets)
 
     def get_datapoint(self, datapoint_id):
         with self._lock:

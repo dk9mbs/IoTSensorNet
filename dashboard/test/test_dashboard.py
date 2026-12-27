@@ -12,8 +12,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app import create_app
 from mqtt_listener import MqttListener
-from restapi_client import RestApiError, Watcher, sensor_role
+from restapi_client import RestApiClient, RestApiError, Watcher, WidgetRefresher, sensor_role
 from store import Store
+from widgets import read_widgets
 
 PREFIX="restapi/home/solution/iot/event/"
 ROOMS=[{"id": 10, "name": "Büro", "floor": "OG", "floor_name": "OG"}]
@@ -160,6 +161,45 @@ class WatcherTest(unittest.TestCase):
         self.run_watcher()
         self.assertIsNone(self.store.snapshot()['status']['mqtt_hint'])
         self.assertEqual(len(self.store.snapshot()['feed']), 1)
+
+
+class WidgetTest(unittest.TestCase):
+    def setUp(self):
+        self.store=Store()
+        self.client=RestApiClient("http://localhost", "key")
+        self.refresher=WidgetRefresher(self.client, self.store, 900)
+
+    def answer(self, result):
+        def request(method, path, **kwargs):
+            if isinstance(result, Exception):
+                raise result
+            return result
+        self.client._request=request
+
+    def test_sorted_and_only_known_fields(self):
+        widgets=read_widgets({"widgets": [
+            {"title": "B", "items": [{"text": "x", "value": 5, "color": "red", "state": "?", "date": "bad", "html": "<b>"}, {"note": "no text"}, "x"]},
+            {"title": "A", "sorting": 10, "summary": "S", "items": [{"text": "y", "date": "2026-12-30T00:00:00", "color": "#2F4F4F", "state": "warn"}]},
+            {"title": "C", "type": "chart"}, {"items": []}, None]})
+        self.assertEqual([widget['title'] for widget in widgets], ["A", "B"])
+        self.assertEqual(widgets[0]['items'], [{"text": "y", "note": None, "value": None, "date": "2026-12-30", "color": "#2F4F4F", "state": "warn"}])
+        self.assertEqual(widgets[1]['items'], [{"text": "x", "note": None, "value": "5", "date": None, "color": None, "state": None}])
+        for output in [None, [], {}, {"widgets": "x"}]:
+            self.assertEqual(read_widgets(output), [])
+
+    def test_error_keeps_the_last_tiles(self):
+        self.answer({"widgets": [{"title": "A"}]})
+        self.assertTrue(self.refresher.refresh())
+        self.answer(RestApiError("no", 500))
+        self.assertFalse(self.refresher.refresh())
+        self.assertEqual(self.store.snapshot()['widgets'][0]['title'], "A")
+
+    # No solution with tiles (any more)
+    def test_action_not_registered(self):
+        self.store.set_widgets([{"title": "A"}])
+        self.answer(RestApiError("no", 404))
+        self.assertTrue(self.refresher.refresh())
+        self.assertEqual(self.store.snapshot()['widgets'], [])
 
 
 class AppTest(unittest.TestCase):

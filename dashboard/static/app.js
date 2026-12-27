@@ -4,7 +4,7 @@
   const FEED_SIZE = 100;
   const layout = JSON.parse(document.body.dataset.layout);
   const $ = (id) => document.getElementById(id);
-  const state = { rooms: [], datapoints: new Map(), sensors: new Map(), feed: [], status: {}, connected: false, view: null, last: null, errors: new Map() };
+  const state = { rooms: [], datapoints: new Map(), sensors: new Map(), widgets: [], feed: [], status: {}, connected: false, view: null, last: null, errors: new Map() };
 
   const el = (tag, className, ...children) => {
     const node = document.createElement(tag);
@@ -96,6 +96,7 @@
       ...(contacts ? [item('Fenster und Türen', contacts)] : []),
       item('Eingeschaltet', `${lamps.filter((d) => d.actual_value === 'on').length} von ${lamps.length}`),
       item('Ohne Bestätigung', String(nack), nack > 0),
+      ...state.widgets.filter((w) => w.summary).map((w) => item(w.title, w.summary)),
       ...layout.header.map((h) => item(h.label, h.sensors.map((id) => show(state.sensors.get(id))).join(' bei ')))
     );
   };
@@ -140,6 +141,34 @@
       el('div', 'right', el('div', 'name', text)));
   };
 
+  // Tiles of other solutions, the fields are described in README.md
+  const relativeDay = (date) => {
+    const now = new Date();
+    const days = Math.round((date - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+    if (days >= -1 && days <= 1) return ['Gestern', 'Heute', 'Morgen'][days + 1];
+    return days > 1 && days <= 14 ? `in ${days} Tagen` : null;
+  };
+  const widgetRow = (entry) => {
+    const date = entry.date && new Date(entry.date + 'T00:00:00');
+    const day = date && date.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
+    const relative = date && relativeDay(date);
+    const lines = [entry.value, relative, day].filter(Boolean);
+    const dot = entry.color ? el('span', 'dot') : null;
+    if (dot) dot.style.backgroundColor = entry.color;
+    return el('div', 'row' + (entry.state ? ' state-' + entry.state : ''), dot,
+      el('div', 'grow', el('div', 'name', entry.text), entry.note && el('div', 'note', entry.note)),
+      lines.length ? el('div', 'right', el('div', 'name', lines[0]), lines.length > 1 ? el('div', 'muted', lines.slice(1).join(', ')) : null) : null);
+  };
+  const renderWidgets = (visible) => {
+    $('widgets').hidden = !visible || !state.widgets.length;
+    $('widgets').replaceChildren(...state.widgets.map((widget) => {
+      const card = el('section', 'panel room', el('div', 'room-head', el('h2', '', widget.title)),
+        el('div', 'items', ...widget.items.map(widgetRow)));
+      card.style.setProperty('--n', Math.max(1, widget.items.length));
+      return card;
+    }));
+  };
+
   const renderRooms = () => {
     const focused = document.activeElement && document.activeElement.dataset.id;
     const thermostats = [...devices('trv').values()];
@@ -175,6 +204,7 @@
     const matches = (entry, selection) => entry.key === selection || 'floor:' + entry.room.floor === selection;
     const selected = state.view === 'log' || shown.some((s) => matches(s, state.view)) ? state.view : null;
     document.body.classList.toggle('filtered', selected !== null);
+    renderWidgets(selected === null);
     $('rooms').hidden = selected === 'log';
     $('log').hidden = selected !== 'log';
     $('rooms').replaceChildren(...shown.filter((s) => selected === null || matches(s, selected)).map((s) => s.card));
@@ -304,10 +334,12 @@
     state.rooms = data.rooms;
     state.datapoints = new Map(data.datapoints.map((d) => [d.id, d]));
     state.sensors = new Map(data.sensors.map((s) => [s.id, s]));
+    state.widgets = data.widgets;
     state.feed = data.feed;
   }, false);
   on('status', (data) => { state.status = data; }, false);
   on('rooms', (data) => { state.rooms = data; }, false);
+  on('widgets', (data) => { state.widgets = data; }, false);
   on('datapoint', (data) => { state.datapoints.set(data.id, data); });
   on('datapoint_deleted', (data) => { state.datapoints.delete(data.id); }, false);
   on('sensor', (data) => { state.sensors.set(data.id, data); });
