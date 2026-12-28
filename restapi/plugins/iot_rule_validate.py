@@ -4,6 +4,9 @@ import iot_lib_datapoint as datapoints
 # before iot_rule/insert and iot_rule/update (docs/smarthome-datapoint-rule.md,
 # 4.2): the action datapoint must have the capability switch, action_value
 # must be on, off or toggle, trigger and action datapoint must differ.
+# delayed_action_value (on or off) and delay (minutes) are set together, then
+# action_value may be empty, and such a rule may act on its own trigger
+# ("light on -> off after 30 minutes").
 # trigger_value must fit the capability of the trigger datapoint (4.1):
 # fixed values for switch, contact and button, a number in the normalized
 # form for sensor (1, not 1.0). Other capabilities are not checked.
@@ -19,9 +22,10 @@ TRIGGER_VALUES={
     "contact": ('open', 'closed'),
     "button": ('single_push', 'double_push', 'triple_push', 'long_push', 'btn_down', 'btn_up'),
 }
-REQUIRED_FIELDS=['trigger_datapoint_id', 'trigger_value', 'action_datapoint_id', 'action_value']
+REQUIRED_FIELDS=['trigger_datapoint_id', 'trigger_value', 'action_datapoint_id']
+ACTION_FIELDS=['action_value', 'delayed_action_value', 'delay']
 CONDITION_FIELDS=['condition_datapoint_id', 'condition_operator', 'condition_value']
-FIELDS=REQUIRED_FIELDS+CONDITION_FIELDS
+FIELDS=REQUIRED_FIELDS+ACTION_FIELDS+CONDITION_FIELDS
 CONDITION_OPERATORS=('=', '!=', '<', '>')
 
 def config():
@@ -54,10 +58,9 @@ def _check(api, rule):
         if str(rule.get(name) or "")=="":
             raise api.errors.BadRequest(f"Missing {name}")
 
-    if rule['action_value'] not in ACTION_VALUES:
-        raise api.errors.BadRequest(f"action_value must be one of {', '.join(ACTION_VALUES)}")
+    _check_action(api, rule)
 
-    if str(rule['trigger_datapoint_id'])==str(rule['action_datapoint_id']):
+    if _text(rule.get('action_value'))!="" and str(rule['trigger_datapoint_id'])==str(rule['action_datapoint_id']):
         raise api.errors.BadRequest("Trigger and action datapoint must differ")
 
     trigger=datapoints.read(api, rule['trigger_datapoint_id'])
@@ -72,6 +75,25 @@ def _check(api, rule):
         raise api.errors.BadRequest(f"Action datapoint must have the capability switch, not {action['capability']}")
 
     _check_condition(api, rule)
+
+def _check_action(api, rule):
+    value=_text(rule.get('action_value'))
+    delayed_value=_text(rule.get('delayed_action_value'))
+    delay=_text(rule.get('delay'))
+
+    if (delayed_value=="")!=(delay==""):
+        raise api.errors.BadRequest("delayed_action_value and delay must be set together")
+    if delayed_value!="":
+        if delayed_value not in datapoints.SWITCH_VALUES:
+            raise api.errors.BadRequest(f"delayed_action_value must be one of {', '.join(datapoints.SWITCH_VALUES)}")
+        if datapoints.parse_delay(delay)==None:
+            raise api.errors.BadRequest(f"delay must be a whole number of minutes from 1 to {datapoints.MAX_DELAY}")
+
+    if value=="":
+        if delayed_value=="":
+            raise api.errors.BadRequest("Missing action_value (or delayed_action_value with delay)")
+    elif value not in ACTION_VALUES:
+        raise api.errors.BadRequest(f"action_value must be one of {', '.join(ACTION_VALUES)}")
 
 def _check_condition(api, rule):
     datapoint_id=_text(rule.get('condition_datapoint_id'))

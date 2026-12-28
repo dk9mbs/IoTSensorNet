@@ -17,6 +17,7 @@ import iot_datapoint_pending_timeout
 import iot_rule_execute
 import iot_plugin_xsense_sensor
 import iot_datapoint_set
+import iot_datapoint_delayed_target
 
 #
 # Tests for docs/smarthome-datapoint-rule.md, stage 1 (iot_datapoint, switching
@@ -491,6 +492,209 @@ class TestIotDatapoint(unittest.TestCase):
         self.assertIn("not found", self._assert_rejected(self._set, 999999999, "on"))
         self._update("iot_datapoint", self.light, is_enabled=0)
         self.assertIn("disabled", self._assert_rejected(self._set, self.light, "on"))
+
+    # --- delayed target value (6.8) ---
+
+    def _delayed(self):
+        call_plugin(iot_datapoint_delayed_target.execute, self.context, {}, {"input": {}, "output": {}})
+
+    def _set_input(self, **input):
+        params={"input": input, "output": {}}
+        call_plugin(iot_datapoint_set.execute, self.context, {}, params)
+        return params['output']
+
+    def _make_due(self, id):
+        self._update("iot_datapoint", id, delayed_target_on=datetime.datetime.now()-datetime.timedelta(seconds=5))
+
+    def _plan_of(self, id):
+        dp=self._get(id)
+        return dp['delayed_target_value'], dp['delayed_target_on']
+
+    def _assert_planned(self, id, value, minutes):
+        planned, planned_on=self._plan_of(id)
+        self.assertEqual(planned, value)
+        delta=datetime.datetime.fromisoformat(planned_on)-datetime.datetime.now()
+        self.assertAlmostEqual(delta.total_seconds(), minutes*60, delta=10)
+
+    def test_parse_delay(self):
+        p=iot_lib_datapoint.parse_delay
+        self.assertEqual((p(5), p("5"), p(525600)), (5, 5, 525600))
+        for value in (None, "", 0, -1, 1.5, "1.5", True, "x", 525601, "9"*30):
+            self.assertIsNone(p(value), value)
+
+    def test_delayed_staircase_light(self):
+        button=self._button("3")
+        self._rule(button, "single_push", self.light, "on", delayed_action_value="off", delay=5)
+        self._shelly_status(switch_0={"id": 0, "output": False})
+
+        self._shelly_event(3, "single_push")
+        self._shelly_status(switch_0={"id": 0, "output": True})
+        # the confirmation of the device keeps the plan
+        self._assert_planned(self.light, "off", 5)
+
+        # not due: nothing happens
+        self._delayed()
+        self.assertEqual([m['payload']['params']['on'] for m in self.sent], [True])
+
+        self._make_due(self.light)
+        self._delayed()
+        self.assertEqual([m['payload']['params']['on'] for m in self.sent], [True, False])
+        self.assertEqual(self._get(self.light)['ack_state'], "pending")
+
+        self._shelly_status(switch_0={"id": 0, "output": False})
+        dp=self._get(self.light)
+        self.assertEqual((dp['target_value'], dp['actual_value'], dp['ack_state']), ("off", "off", "ack"))
+        self.assertEqual(self._plan_of(self.light), ("", ""))
+        self._delayed()
+        self.assertEqual(len(self.sent), 2)
+
+    def test_delayed_push_again_restarts_the_time(self):
+        button=self._button("3")
+        self._rule(button, "single_push", self.light, "on", delayed_action_value="off", delay=5)
+        self._shelly_event(3, "single_push")
+        self._shelly_status(switch_0={"id": 0, "output": True})
+        self._make_due(self.light)
+
+        self._shelly_event(3, "single_push")
+
+        self._assert_planned(self.light, "off", 5)
+        self.assertEqual(len(self.sent), 1)
+
+    def test_delayed_switch_on_without_action_value(self):
+        button=self._button("3")
+        self._rule(button, "single_push", self.light, None, delayed_action_value="on", delay=2)
+        self._shelly_status(switch_0={"id": 0, "output": False})
+
+        self._shelly_event(3, "single_push")
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self._get(self.light)['target_value'], "off")
+        self._assert_planned(self.light, "on", 2)
+
+        self._make_due(self.light)
+        self._delayed()
+        self.assertEqual([m['payload']['params']['on'] for m in self.sent], [True])
+
+    def test_delayed_plan_is_removed_by_a_command_without_plan(self):
+        button=self._button("3")
+        self._rule(button, "single_push", self.light, "on")
+        self._shelly_status(switch_0={"id": 0, "output": True})
+
+        # only target_value (UI, dashboard), also with the same value
+        self._set_input(datapoint_id=self.light, delayed_target_value="off", delay=5)
+        self._ui_set_target(self.light, "on")
+        self.assertEqual(self._plan_of(self.light), ("", ""))
+
+        # rule without delay
+        self._set_input(datapoint_id=self.light, delayed_target_value="off", delay=5)
+        self._shelly_event(3, "single_push")
+        self.assertEqual(self._plan_of(self.light), ("", ""))
+
+        # switched in the Shelly app
+        self._set_input(datapoint_id=self.light, delayed_target_value="off", delay=5)
+        self._shelly_status(switch_0={"id": 0, "output": False})
+        self.assertEqual(self._plan_of(self.light), ("", ""))
+
+    def test_delayed_unreachable_device_is_tried_again_and_nack(self):
+        self._shelly_status(switch_0={"id": 0, "output": True})
+        self._set_input(datapoint_id=self.light, delayed_target_value="off", delay=5)
+        self._make_due(self.light)
+
+        self._delayed()
+        self._set_ack(self.light, "pending", 60)
+        self._delayed()
+        self._pending_timeout()
+        self.assertEqual(self._get(self.light)['ack_state'], "nack")
+        self._delayed()
+
+        self.assertEqual([m['payload']['params']['on'] for m in self.sent], [False, False, False])
+        self.assertEqual(self._get(self.light)['ack_state'], "nack")
+        self.assertEqual(self._get(self.light)['delayed_target_value'], "off")
+
+        self._shelly_status(switch_0={"id": 0, "output": False})
+        self.assertEqual(self._get(self.light)['ack_state'], "ack")
+        self.assertEqual(self._plan_of(self.light), ("", ""))
+
+    def test_delayed_value_already_reached(self):
+        self._shelly_status(switch_0={"id": 0, "output": False})
+        self._set_input(datapoint_id=self.light, delayed_target_value="off", delay=5)
+        self._make_due(self.light)
+
+        self._delayed()
+
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self._plan_of(self.light), ("", ""))
+
+    def test_delayed_disabled_datapoint_and_datapoint_without_origin(self):
+        variable=self._insert("iot_datapoint", name=f"{PREFIX} Automatik", capability="switch")
+        self._set_input(datapoint_id=variable, value="on", ack=True, delayed_target_value="off", delay=5)
+        self._assert_planned(variable, "off", 5)
+        self._set_input(datapoint_id=self.light, delayed_target_value="on", delay=5)
+        self._update("iot_datapoint", self.light, is_enabled=0)
+        self._make_due(self.light)
+        self._make_due(variable)
+
+        self._delayed()
+
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self._plan_of(self.light), ("", ""))
+        self.assertEqual(self._get(self.light)['target_value'], "")
+        self.assertEqual(self._plan_of(variable), ("", ""))
+        self.assertEqual((self._get(variable)['target_value'], self._get(variable)['ack_state']), ("off", "nack"))
+
+    def test_delayed_replaced_plan_is_not_executed(self):
+        self._shelly_status(switch_0={"id": 0, "output": True})
+        self._set_input(datapoint_id=self.light, delayed_target_value="off", delay=5)
+        self._make_due(self.light)
+        old=iot_lib_datapoint.read(self._api(), self.light)
+        self._set_input(datapoint_id=self.light, delayed_target_value="off", delay=7)
+
+        iot_lib_datapoint.execute_plan(self._api(), old, keep_plan=True)
+
+        self._assert_planned(self.light, "off", 7)
+        self.assertEqual(self._get(self.light)['target_value'], "on")
+        self.assertEqual(self.sent, [])
+
+    def test_delayed_rule_on_its_own_trigger(self):
+        self._rule(self.light, "on", self.light, None, delayed_action_value="off", delay=30)
+        self._shelly_status(switch_0={"id": 0, "output": False})
+        self._shelly_status(switch_0={"id": 0, "output": True})
+        self._assert_planned(self.light, "off", 30)
+
+    def test_delayed_set_output_and_state(self):
+        self._shelly_status(switch_0={"id": 0, "output": False})
+        output=self._set_input(datapoint_id=self.light, value="on", delayed_target_value="off", delay=10)
+        self.assertTrue(output['sent'])
+        self.assertEqual((output['target_value'], output['delayed_target_value']), ("on", "off"))
+        self._assert_planned(self.light, "off", 10)
+        self.assertEqual(output['delayed_target_on'], self._get(self.light)['delayed_target_on'])
+        self.assertEqual(self._states_of(self.light)[-1]['payload']['delayed_target_value'], "off")
+
+        output=self._set_input(datapoint_id=self.light, value="on")
+        self.assertIsNone(output['delayed_target_value'])
+        self.assertIsNone(self._states_of(self.light)[-1]['payload']['delayed_target_on'])
+
+    def test_delayed_set_rejects(self):
+        r=lambda **input: self._assert_rejected(self._set_input, datapoint_id=self.light, **input)
+        self.assertIn("Missing value", r())
+        self.assertIn("together", r(value="on", delay=5))
+        self.assertIn("together", r(value="on", delayed_target_value="off"))
+        self.assertIn("delayed_target_value must", r(delayed_target_value="toggle", delay=5))
+        self.assertIn("delay must", r(delayed_target_value="off", delay=0))
+        self.assertIn("ack=true", r(delayed_target_value="off", delay=5, ack=True))
+
+    def test_delayed_validate_rule(self):
+        stairs=self._second_light()
+        r=lambda value, **fields: self._assert_rejected(self._rule, self.light, "on", stairs, value, **fields)
+        self.assertIn("Missing action_value", r(None))
+        self.assertIn("together", r("on", delay=5))
+        self.assertIn("together", r("on", delayed_action_value="off"))
+        self.assertIn("delayed_action_value must", r("on", delayed_action_value="toggle", delay=5))
+        self.assertIn("delay must", r("on", delayed_action_value="off", delay=0))
+
+        rule=self._rule(self.light, "on", stairs, None, delayed_action_value="off", delay=5)
+        # an update is checked with the stored values
+        self.assertIn("Missing action_value", self._assert_rejected(self._update, "iot_rule", rule, delayed_action_value=None, delay=None))
+        self._update("iot_rule", rule, action_value="on", delayed_action_value=None, delay=None)
 
     # --- origin action (own plugin) ---
 
