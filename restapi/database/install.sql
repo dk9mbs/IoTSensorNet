@@ -420,6 +420,8 @@ CREATE TABLE IF NOT EXISTS iot_datapoint(
     last_packet_id smallint NULL COMMENT 'Only BTHome button: packet id of the last event, detects repetitions',
     ack_state varchar(10) NULL COMMENT 'ack, pending, nack, empty without target value',
     ack_on datetime NULL,
+    delayed_target_value varchar(50) NULL COMMENT 'Planned target value, written only by the restapi',
+    delayed_target_on datetime NULL COMMENT 'Time the planned target value is set',
     is_enabled smallint NOT NULL DEFAULT '-1',
     created_on timestamp default CURRENT_TIMESTAMP NOT NULL,
     PRIMARY KEY(id),
@@ -445,6 +447,11 @@ ALTER TABLE iot_datapoint ADD UNIQUE KEY IF NOT EXISTS unique_key_iot_datapoint_
 ALTER TABLE iot_datapoint ADD UNIQUE KEY IF NOT EXISTS unique_key_iot_datapoint_origin (device_id, channel, capability);
 ALTER TABLE iot_datapoint DROP INDEX IF EXISTS unique_key_iot_datapoint_device;
 
+/* Delayed target value (plugin iot_datapoint_delayed_target) */
+ALTER TABLE iot_datapoint ADD COLUMN IF NOT EXISTS delayed_target_value varchar(50) NULL COMMENT 'Planned target value, written only by the restapi' AFTER ack_on;
+ALTER TABLE iot_datapoint ADD COLUMN IF NOT EXISTS delayed_target_on datetime NULL COMMENT 'Time the planned target value is set' AFTER delayed_target_value;
+ALTER TABLE iot_datapoint ADD KEY IF NOT EXISTS key_iot_datapoint_delayed (delayed_target_on);
+
 /* Shelly origin chosen from iot_device_channel (plugin iot_datapoint_channel) */
 ALTER TABLE iot_datapoint ADD COLUMN IF NOT EXISTS device_channel_id int NULL COMMENT 'Origin Shelly: references iot_device_channel, sets device_id and channel' AFTER channel;
 ALTER TABLE iot_datapoint ADD COLUMN IF NOT EXISTS last_packet_id smallint NULL COMMENT 'Only BTHome button: packet id of the last event, detects repetitions' AFTER last_event;
@@ -461,7 +468,9 @@ CREATE TABLE IF NOT EXISTS iot_rule(
     trigger_datapoint_id int NOT NULL COMMENT 'The rule listens to this datapoint',
     trigger_value varchar(50) NOT NULL COMMENT 'New actual value, or event of a button',
     action_datapoint_id int NOT NULL COMMENT 'Target value of this datapoint is set',
-    action_value varchar(50) NOT NULL COMMENT 'on, off or toggle',
+    action_value varchar(50) NULL COMMENT 'on, off or toggle, may be empty with delayed_action_value',
+    delayed_action_value varchar(50) NULL COMMENT 'Optional: on or off, set after delay',
+    delay int NULL COMMENT 'Minutes until delayed_action_value is set',
     condition_datapoint_id int NULL COMMENT 'Optional: the rule runs only if the actual value of this datapoint meets the condition',
     condition_operator varchar(2) NULL COMMENT 'Optional: =, !=, < or >, empty means =',
     condition_value varchar(50) NULL COMMENT 'Value the actual value of condition_datapoint_id is compared with',
@@ -473,6 +482,11 @@ CREATE TABLE IF NOT EXISTS iot_rule(
     CONSTRAINT fk_iot_rule_action_datapoint_id FOREIGN KEY(action_datapoint_id) REFERENCES iot_datapoint(id),
     CONSTRAINT fk_iot_rule_condition_datapoint_id FOREIGN KEY(condition_datapoint_id) REFERENCES iot_datapoint(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
+
+/* Optional delayed action, action_value may be empty then */
+ALTER TABLE iot_rule MODIFY COLUMN action_value varchar(50) NULL COMMENT 'on, off or toggle, may be empty with delayed_action_value';
+ALTER TABLE iot_rule ADD COLUMN IF NOT EXISTS delayed_action_value varchar(50) NULL COMMENT 'Optional: on or off, set after delay' AFTER action_value;
+ALTER TABLE iot_rule ADD COLUMN IF NOT EXISTS delay int NULL COMMENT 'Minutes until delayed_action_value is set' AFTER delayed_action_value;
 
 /* Optional condition on the actual value of another datapoint */
 ALTER TABLE iot_rule ADD COLUMN IF NOT EXISTS condition_datapoint_id int NULL COMMENT 'Optional: the rule runs only if the actual value of this datapoint meets the condition' AFTER action_value;
@@ -902,13 +916,13 @@ INSERT IGNORE INTO api_table(id,alias,table_name,id_field_name,id_field_type,des
 INSERT IGNORE INTO api_table(id,alias,table_name,id_field_name,id_field_type,desc_field_name,description,solution_id)
     VALUES
     (10033,'iot_datapoint','iot_datapoint','id','int','name',
-    'Logical datapoint of the smart home (e.g. a light, a button, a sensor) with target value (target_value, written by the restapi, sends the command to the device) and actual value (actual_value, written by the device or by the action iot_datapoint_set with ack=true). ack_state shows whether the device confirmed the target value: ack, pending or nack. At most one origin is set: device_id+channel (Shelly, filled from device_channel_id if that is set), sensor_id (iot_sensor), iob_state (ioBroker) or action (own plugin that sends). Without origin nothing is sent; such a datapoint is confirmed only by iot_datapoint_set with ack=true (e.g. a variable). To switch, use the tool smarthome_set_datapoint.',
+    'Logical datapoint of the smart home (e.g. a light, a button, a sensor) with target value (target_value, written by the restapi, sends the command to the device) and actual value (actual_value, written by the device or by the action iot_datapoint_set with ack=true). ack_state shows whether the device confirmed the target value: ack, pending or nack. At most one origin is set: device_id+channel (Shelly, filled from device_channel_id if that is set), sensor_id (iot_sensor), iob_state (ioBroker) or action (own plugin that sends). Without origin nothing is sent; such a datapoint is confirmed only by iot_datapoint_set with ack=true (e.g. a variable). delayed_target_value and delayed_target_on: planned target value and the time it is set, removed by every new target value without a plan. To switch, use the tool smarthome_set_datapoint.',
     10000);
 
 INSERT IGNORE INTO api_table(id,alias,table_name,id_field_name,id_field_type,desc_field_name,description,solution_id)
     VALUES
     (10034,'iot_rule','iot_rule','id','int','name',
-    'Simple smart home rule: when the actual value of trigger_datapoint_id becomes trigger_value (for a button: when the event trigger_value arrives), the target value of action_datapoint_id is set to action_value (on, off or toggle). Optional condition: the rule runs only if the actual value of condition_datapoint_id compared with condition_operator (=, !=, < or >, empty means =) to condition_value is true; a change of that datapoint does not trigger the rule. Several matching rules run in the order of sorting.',
+    'Simple smart home rule: when the actual value of trigger_datapoint_id becomes trigger_value (for a button: when the event trigger_value arrives), the target value of action_datapoint_id is set to action_value (on, off or toggle). Optional delayed action: delay minutes later the target value is set to delayed_action_value (on or off); action_value may be empty then (switch on delay). A new command to that datapoint replaces or removes the planned one. Optional condition: the rule runs only if the actual value of condition_datapoint_id compared with condition_operator (=, !=, < or >, empty means =) to condition_value is true; a change of that datapoint does not trigger the rule. Several matching rules run in the order of sorting.',
     10000);
 
 INSERT IGNORE INTO api_table(id,alias,table_name,id_field_name,id_field_type,desc_field_name,description,solution_id)
@@ -924,10 +938,10 @@ INSERT IGNORE INTO api_table(id,alias,table_name,id_field_name,id_field_type,des
     10000);
 
 /* existing installations: description with the condition of a rule */
-UPDATE api_table SET description='Simple smart home rule: when the actual value of trigger_datapoint_id becomes trigger_value (for a button: when the event trigger_value arrives), the target value of action_datapoint_id is set to action_value (on, off or toggle). Optional condition: the rule runs only if the actual value of condition_datapoint_id compared with condition_operator (=, !=, < or >, empty means =) to condition_value is true; a change of that datapoint does not trigger the rule. Several matching rules run in the order of sorting.' WHERE id=10034;
+UPDATE api_table SET description='Simple smart home rule: when the actual value of trigger_datapoint_id becomes trigger_value (for a button: when the event trigger_value arrives), the target value of action_datapoint_id is set to action_value (on, off or toggle). Optional delayed action: delay minutes later the target value is set to delayed_action_value (on or off); action_value may be empty then (switch on delay). A new command to that datapoint replaces or removes the planned one. Optional condition: the rule runs only if the actual value of condition_datapoint_id compared with condition_operator (=, !=, < or >, empty means =) to condition_value is true; a change of that datapoint does not trigger the rule. Several matching rules run in the order of sorting.' WHERE id=10034;
 
 /* existing installations: description with device_channel_id */
-UPDATE api_table SET description='Logical datapoint of the smart home (e.g. a light, a button, a sensor) with target value (target_value, written by the restapi, sends the command to the device) and actual value (actual_value, written by the device or by the action iot_datapoint_set with ack=true). ack_state shows whether the device confirmed the target value: ack, pending or nack. At most one origin is set: device_id+channel (Shelly, filled from device_channel_id if that is set), sensor_id (iot_sensor), iob_state (ioBroker) or action (own plugin that sends). Without origin nothing is sent; such a datapoint is confirmed only by iot_datapoint_set with ack=true (e.g. a variable). To switch, use the tool smarthome_set_datapoint.' WHERE id=10033;
+UPDATE api_table SET description='Logical datapoint of the smart home (e.g. a light, a button, a sensor) with target value (target_value, written by the restapi, sends the command to the device) and actual value (actual_value, written by the device or by the action iot_datapoint_set with ack=true). ack_state shows whether the device confirmed the target value: ack, pending or nack. At most one origin is set: device_id+channel (Shelly, filled from device_channel_id if that is set), sensor_id (iot_sensor), iob_state (ioBroker) or action (own plugin that sends). Without origin nothing is sent; such a datapoint is confirmed only by iot_datapoint_set with ack=true (e.g. a variable). delayed_target_value and delayed_target_on: planned target value and the time it is set, removed by every new target value without a plan. To switch, use the tool smarthome_set_datapoint.' WHERE id=10033;
 
 
 INSERT IGNORE INTO api_table_field (table_id,label,name,type_id,control_config) VALUES(10017, 'ID','id','int','{"disabled": true}');
@@ -1127,6 +1141,8 @@ call api_proc_create_table_field_instance(10033,1300, 'last_event','Letztes Erei
 call api_proc_create_table_field_instance(10033,1310, 'last_packet_id','Paket-ID (BTHome)','int',1,'{"disabled": true}', @out_value);
 call api_proc_create_table_field_instance(10033,1400, 'ack_state','Bestätigung','string',1,'{"disabled": true}', @out_value);
 call api_proc_create_table_field_instance(10033,1500, 'ack_on','Bestätigung von','datetime',9,'{"disabled": true}', @out_value);
+call api_proc_create_table_field_instance(10033,1510, 'delayed_target_value','Geplanter Sollwert','string',1,'{"disabled": true}', @out_value);
+call api_proc_create_table_field_instance(10033,1520, 'delayed_target_on','Geplant für','datetime',9,'{"disabled": true}', @out_value);
 call api_proc_create_table_field_instance(10033,1600, 'is_enabled','Aktiv','int',19,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10033,1700, 'created_on','Erstellt am','datetime',9,'{"disabled": true}', @out_value);
 
@@ -1152,6 +1168,8 @@ call api_proc_create_table_field_instance(10034,300, 'trigger_datapoint_id','Aus
 call api_proc_create_table_field_instance(10034,400, 'trigger_value','Auslösewert','string',1,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10034,500, 'action_datapoint_id','Ziel-Datenpunkt','int',@control_search,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10034,600, 'action_value','Schaltbefehl (on/off/toggle)','string',1,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10034,604, 'delayed_action_value','Verzögerter Schaltbefehl (on/off)','string',1,'{"disabled": false}', @out_value);
+call api_proc_create_table_field_instance(10034,606, 'delay','Verzögerung (Minuten)','int',14,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10034,610, 'condition_datapoint_id','Bedingung: Datenpunkt','int',@control_search,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10034,620, 'condition_operator','Bedingung: Vergleich (=, !=, <, >)','string',1,'{"disabled": false}', @out_value);
 call api_proc_create_table_field_instance(10034,630, 'condition_value','Bedingung: Wert','string',1,'{"disabled": false}', @out_value);
@@ -1580,6 +1598,9 @@ INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type
     VALUES (10000058,'iot_datapoint_pending_timeout','$timer_every_minute','execute','after',100,0,10000);
 
 INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
+    VALUES (10000071,'iot_datapoint_delayed_target','$timer_every_minute','execute','after',90,0,10000);
+
+INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
     VALUES (10000060,'iot_datapoint_channel','iot_datapoint','insert','before',100,0,10000);
 
 INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
@@ -1592,11 +1613,14 @@ INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type
 INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
     VALUES (10000066,'iot_datapoint_set','iot_datapoint_set','execute','before',100,0,10000);
 
+SET @set_datapoint_description='Schaltet ein echtes Gerät im Haus (Lampe, Steckdose, Relais) über seinen Datenpunkt, value on, off oder toggle. Zum Schalten immer ack=false: ein Befehl geht an das Gerät, ack_state ist danach meist pending, die Bestätigung kommt nach wenigen Sekunden (get_record auf iot_datapoint, ack_state ack oder nack). Verzögert: delayed_target_value mit delay in Minuten, z. B. value=on, delayed_target_value=off, delay=10 für 10 Minuten an, ohne value nur später schalten. Die restapi führt das selbst aus, nicht warten. Ein Aufruf ohne delay löscht den Plan. ack=true schaltet NICHTS: setzt Soll- und Istwert nur in der Datenbank, Regeln laufen wie bei einer Rückmeldung. Nur für Datenpunkte ohne Gerät (device_id, sensor_id, iob_state und action leer) oder wenn der Nutzer ausdrücklich sagt, dass das Gerät schon so steht. Datenpunkte mit query_records auf iot_datapoint (capability = switch) suchen.';
+SET @set_datapoint_input='{"type": "object", "properties": {"datapoint_id": {"type": "integer", "description": "id des Datenpunkts (iot_datapoint) mit capability switch"}, "value": {"type": "string", "enum": ["on", "off", "toggle"], "description": "on, off oder toggle (aus dem Istwert berechnet). Darf nur fehlen, wenn delayed_target_value und delay gesetzt sind"}, "ack": {"type": "boolean", "default": false, "description": "false: schalten (Befehl an das Gerät). true: nichts senden, nur als bestätigt eintragen"}, "delayed_target_value": {"type": "string", "enum": ["on", "off"], "description": "Wert, der nach delay Minuten gesetzt wird, nur zusammen mit delay"}, "delay": {"type": "integer", "minimum": 1, "maximum": 525600, "description": "Verzögerung in Minuten für delayed_target_value"}}, "required": ["datapoint_id"], "additionalProperties": false}';
+SET @set_datapoint_output='{"type": "object", "properties": {"datapoint_id": {"type": "integer"}, "name": {"type": "string"}, "target_value": {"type": ["string", "null"], "description": "Sollwert"}, "actual_value": {"type": ["string", "null"], "description": "Istwert"}, "ack_state": {"type": ["string", "null"], "description": "ack, pending oder nack"}, "sent": {"type": "boolean", "description": "true: ein Befehl wurde an das Gerät gesendet"}, "delayed_target_value": {"type": ["string", "null"], "description": "geplanter Sollwert"}, "delayed_target_on": {"type": ["string", "null"], "description": "Zeitpunkt, zu dem der geplante Sollwert gesetzt wird"}}, "required": ["datapoint_id", "name", "target_value", "actual_value", "ack_state", "sent", "delayed_target_value", "delayed_target_on"]}';
 INSERT IGNORE INTO api_mcp_tool(name,description,action,input_schema,output_schema,is_read_only,is_agent_default,solution_id)
-    VALUES ('smarthome_set_datapoint','Schaltet ein echtes Gerät im Haus (Lampe, Steckdose, Relais) über seinen Datenpunkt ein oder aus, value on, off oder toggle. Zum Schalten immer ack=false: dann wird ein Befehl an das Gerät gesendet; ack_state ist danach meist pending, die Bestätigung des Geräts kommt nach wenigen Sekunden (get_record auf iot_datapoint, ack_state ack oder nack). ack=true schaltet NICHTS: Soll- und Istwert werden nur in der Datenbank auf value gesetzt und als bestätigt markiert, Regeln laufen wie bei einer Rückmeldung. ack=true nur für Datenpunkte ohne Gerät (Variablen: device_id, sensor_id, iob_state und action leer) oder wenn der Nutzer ausdrücklich sagt, dass das Gerät schon so steht. Datenpunkte mit query_records auf iot_datapoint (capability = switch) suchen.','iot_datapoint_set',
-    '{"type": "object", "properties": {"datapoint_id": {"type": "integer", "description": "id des Datenpunkts (iot_datapoint) mit capability switch"}, "value": {"type": "string", "enum": ["on", "off", "toggle"], "description": "on, off oder toggle (aus dem Istwert berechnet)"}, "ack": {"type": "boolean", "default": false, "description": "false: schalten (Befehl an das Gerät). true: nichts senden, nur als bestätigt eintragen"}}, "required": ["datapoint_id", "value"], "additionalProperties": false}',
-    '{"type": "object", "properties": {"datapoint_id": {"type": "integer"}, "name": {"type": "string"}, "target_value": {"type": ["string", "null"], "description": "Sollwert"}, "actual_value": {"type": ["string", "null"], "description": "Istwert"}, "ack_state": {"type": ["string", "null"], "description": "ack, pending oder nack"}, "sent": {"type": "boolean", "description": "true: ein Befehl wurde an das Gerät gesendet"}}, "required": ["datapoint_id", "name", "target_value", "actual_value", "ack_state", "sent"]}',
-    0,0,10000);
+    VALUES ('smarthome_set_datapoint',@set_datapoint_description,'iot_datapoint_set',@set_datapoint_input,@set_datapoint_output,0,0,10000);
+/* existing installations: delayed target value */
+UPDATE api_mcp_tool SET description=@set_datapoint_description, input_schema=@set_datapoint_input, output_schema=@set_datapoint_output
+    WHERE name='smarthome_set_datapoint' AND input_schema NOT LIKE '%delayed_target_value%';
 
 /* State of the datapoints for a dashboard (docs/smarthome-datapoint-rule.md, 6.5), after iot_datapoint_after_update */
 INSERT IGNORE INTO api_event_handler (id,plugin_module_name,publisher,event,type,sorting,run_async,solution_id)
@@ -2431,6 +2455,8 @@ INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,soluti
         <field name="trigger_value" table_alias="r" alias="trigger_value" header="Wert"/>
         <field name="name" table_alias="a" alias="action_name" header="Ziel-Datenpunkt"/>
         <field name="action_value" table_alias="r" alias="action_value" header="Schaltbefehl"/>
+        <field name="delayed_action_value" table_alias="r" alias="delayed_action_value" header="Verzögert"/>
+        <field name="delay" table_alias="r" alias="delay" header="Verzögerung (min)"/>
         <field name="name" table_alias="b" alias="condition_name" header="Bedingung"/>
         <field name="condition_operator" table_alias="r" alias="condition_operator" header="Vergleich"/>
         <field name="condition_value" table_alias="r" alias="condition_value" header="Bedingungswert"/>
@@ -2470,6 +2496,16 @@ UPDATE api_table_view SET fetch_xml=REPLACE(REPLACE(fetch_xml,
         <field name="condition_operator" table_alias="r" alias="condition_operator" header="Vergleich"/>
         <field name="condition_value" table_alias="r" alias="condition_value" header="Bedingungswert"/>')
     WHERE id=10041 AND fetch_xml NOT LIKE '%condition_name%';
+
+/* existing installations: delay columns of the rule list */
+UPDATE api_table_view SET fetch_xml=REPLACE(fetch_xml,
+    '        <field name="action_value" table_alias="r" alias="action_value" header="Schaltbefehl"/>
+',
+    '        <field name="action_value" table_alias="r" alias="action_value" header="Schaltbefehl"/>
+        <field name="delayed_action_value" table_alias="r" alias="delayed_action_value" header="Verzögert"/>
+        <field name="delay" table_alias="r" alias="delay" header="Verzögerung (min)"/>
+')
+    WHERE id=10041 AND fetch_xml NOT LIKE '%delayed_action_value%';
 
 /* iot_datapoint_capability */
 INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,solution_id,fetch_xml) VALUES (

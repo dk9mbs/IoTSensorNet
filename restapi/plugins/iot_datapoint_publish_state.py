@@ -13,7 +13,8 @@
 #
 
 TOPIC="restapi/{instance}/solution/iot/event/iot_datapoint/{kind}/{id}"
-STATE_FIELDS=['name', 'room_id', 'capability', 'target_value', 'actual_value', 'ack_state', 'is_enabled']
+STATE_FIELDS=['name', 'room_id', 'capability', 'target_value', 'actual_value', 'ack_state', 'is_enabled',
+    'delayed_target_value', 'delayed_target_on']
 
 def config():
     return {"raise_exception": False}
@@ -66,6 +67,8 @@ def _read(api, datapoint_id):
             <field name="ack_state" table_alias="d"/>
             <field name="ack_on" table_alias="d"/>
             <field name="is_enabled" table_alias="d"/>
+            <field name="delayed_target_value" table_alias="d"/>
+            <field name="delayed_target_on" table_alias="d"/>
         </select>
         <filter>
             <condition field="id" alias="d" value="{api.db.escape(datapoint_id)}"/>
@@ -92,6 +95,8 @@ def _publish_state(api, datapoint_id):
         "ack_state": _none(row['ack_state']),
         "ack_on": _none(row['ack_on']),
         "is_enabled": row['is_enabled']!=0,
+        "delayed_target_value": _none(row['delayed_target_value']),
+        "delayed_target_on": _none(row['delayed_target_on']),
     }
     _publish(api, "state", datapoint_id, api.json.dumps(state), retain=True)
 

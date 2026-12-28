@@ -18,7 +18,7 @@ Damit funktionieren Taster → Licht, Bewegung → Licht und Licht → Licht, f�
 Nicht Teil dieser Stufe (siehe 13, Folgethemen):
 
 - Bedingungen an Regeln (Uhrzeit, Sonne, Zustand anderer Datenpunkte)
-- mehrere Aktionen je Regel, verzögerte Aktionen („aus nach 5 min“)
+- mehrere Aktionen je Regel, mehrere verzögerte Aktionen (eine gibt es seit 28.12.2026, 6.8)
 - Szenen
 - Unterscheidung, wer geschaltet hat (restapi, Shelly-App, ioBroker), und Pausieren der Automatik
 - Zeit-Auslöser (Regeln über `api_schedule`)
@@ -190,6 +190,8 @@ Im UI eingetragen steht in den Ausdrücken nur ein Backslash (`\s`, `\w`), der d
 | `last_packet_id` | smallint | nein | nur BTHome-Taster: Paket-ID des letzten Ereignisses, erkennt Wiederholungen (6.1.2) |
 | `ack_state` | varchar(10) | nein | Bestätigung des Sollwerts: `ack`, `pending`, `nack`, leer ohne Sollwert (4.4) |
 | `ack_on` | datetime | nein | seit wann `ack_state` gilt |
+| `delayed_target_value` | varchar(50) | nein | geplanter Sollwert, schreibt nur die restapi (6.8) |
+| `delayed_target_on` | datetime | nein | Zeitpunkt, zu dem der geplante Sollwert gesetzt wird |
 | `is_enabled` | smallint | ja, Default -1 | `0`: Datenpunkt wird nicht aktualisiert und löst nichts aus |
 
 **Herkunft:** Höchstens eine Herkunft ist gefüllt: `device_id` + `channel`, `sensor_id`, `iob_state` oder `action`. Ein Datenpunkt ohne Herkunft lässt sich speichern: Sein Sollwert wird nicht gesendet (`nack`), bestätigt wird er nur über `iot_datapoint_set` mit `ack=true` (6.6), z. B. als Variable. Ein Gerätetausch ändert nur die Herkunft, Regeln und UI bleiben gleich. Eine Herkunft darf nur einem Datenpunkt zugeordnet sein (eindeutiger Schlüssel je Herkunft). Ausnahme Shelly: Ein Kanal kann einen Taster (Eingang `<n>`) und einen Schalter (`switch:<n>`) mit derselben Nummer tragen, z. B. ein Plus 1PM mit Wandschalter im Modus „detached“. Der Schlüssel ist deshalb `device_id` + `channel` + `capability`: Ereignisse gehen an den Datenpunkt mit Fähigkeit `button`, Statuswerte an den anderen.
@@ -248,7 +250,9 @@ Datenpunkt 4: Befehl gesendet, der Shelly hat noch nicht bestätigt. Datenpunkt 
 | `trigger_datapoint_id` | int | ja | → `iot_datapoint`, auf diesen Datenpunkt hört die Regel |
 | `trigger_value` | varchar(50) | ja | Wert, zu dem der Istwert wird, bzw. Ereignis bei `button` |
 | `action_datapoint_id` | int | ja | → `iot_datapoint`, dieser Datenpunkt wird gesetzt |
-| `action_value` | varchar(50) | ja | `on`, `off` oder `toggle` |
+| `action_value` | varchar(50) | ohne Verzögerung | `on`, `off` oder `toggle`; darf leer sein, wenn `delayed_action_value` gesetzt ist |
+| `delayed_action_value` | varchar(50) | nein | `on` oder `off`, wird nach `delay` Minuten gesetzt (6.8) |
+| `delay` | int | mit `delayed_action_value` | Verzögerung in Minuten, 1 bis 525600 (ein Jahr) |
 | `condition_datapoint_id` | int | nein | → `iot_datapoint`, Bedingung: die Regel läuft nur, wenn der Istwert dieses Datenpunkts passt |
 | `condition_operator` | varchar(2) | nein | `=`, `!=`, `<` oder `>`, leer heißt `=` |
 | `condition_value` | varchar(50) | mit Bedingung | Wert, mit dem der Istwert verglichen wird |
@@ -266,7 +270,15 @@ Beispiel mit Bedingung: „Bewegung macht Licht an“ mit `condition_datapoint_i
 
 Die Bedingung wird nur geprüft, wenn der Auslöser kommt. Ändert sich der Istwert des Bedingungs-Datenpunkts, löst das die Regel nicht aus. Ist dieser Datenpunkt abgeschaltet oder hat er keinen Istwert, ist die Bedingung nicht erfüllt.
 
-Prüfung beim Speichern (`iot_rule_validate`): `action_datapoint` muss die Fähigkeit `switch` haben, `action_value` muss `on`, `off` oder `toggle` sein, `trigger_datapoint` und `action_datapoint` dürfen nicht gleich sein. `trigger_value` muss zur Fähigkeit des `trigger_datapoint` passen (Werte in 4.1):
+Beispiele mit Verzögerung (6.8):
+
+| Zweck | trigger_datapoint | trigger_value | action_datapoint | action_value | delayed_action_value | delay |
+|---|---|---|---|---|---|---|
+| Treppenlicht: an, nach 5 Minuten aus | Taster Treppe | `single_push` | Licht Treppe | `on` | `off` | 5 |
+| Einschaltverzögerung: erst nach 2 Minuten an | Tür Keller | `open` | Licht Keller | leer | `on` | 2 |
+| Nach dem Einschalten (UI, App, Taster) nach 30 Minuten aus | Licht Bad | `on` | Licht Bad | leer | `off` | 30 |
+
+Prüfung beim Speichern (`iot_rule_validate`): `action_datapoint` muss die Fähigkeit `switch` haben, `action_value` muss `on`, `off` oder `toggle` sein, `trigger_datapoint` und `action_datapoint` dürfen nicht gleich sein (Ausnahme: leeres `action_value`, also nur verzögert). `delayed_action_value` und `delay` nur zusammen. `trigger_value` muss zur Fähigkeit des `trigger_datapoint` passen (Werte in 4.1):
 
 | Fähigkeit des Auslösers | erlaubtes `trigger_value` |
 |---|---|
@@ -527,7 +539,7 @@ Ein Plugin genügt: `iot_datapoint_after_update` (`iot_datapoint` / `update` / `
 |---|---|
 | `actual_value` | Ist `old_value` ≠ `value`: Sollwert angleichen (5.2, 2) und `ack_state = ack`, dann Aktion `iot_rule_execute` mit `old` und `new` |
 | `last_event` | immer Aktion `iot_rule_execute` mit `event` |
-| `target_value` | Datenpunkt lesen. Sollwert ≠ Istwert: `iot_lib_datapoint.send(api, datenpunkt, wert)`, danach `ack_state = pending`, bei einem Fehler beim Senden `nack`. Sollwert = Istwert: `ack_state = ack` |
+| `target_value` | Schreibt das Update keinen Plan mit (`delayed_target_value`, `delayed_target_on`), wird ein vorhandener Plan gelöscht (6.8). Datenpunkt lesen. Sollwert ≠ Istwert: `iot_lib_datapoint.send(api, datenpunkt, wert)`, danach `ack_state = pending`, bei einem Fehler beim Senden `nack`. Sollwert = Istwert: `ack_state = ack` |
 
 - **Sollwert:** Verglichen wird mit dem gespeicherten Istwert, nicht mit dem alten Sollwert. Das braucht kein `old_value` und klappt deshalb auch, wenn ein Update mehrere Datenpunkte ändert (dann je Datenpunkt aus `affected_record_ids`).
 - **`ack_state` schreiben:** Das Plugin schreibt `ack_state` und `ack_on` ohne `target_value`, `actual_value` und `last_event`. Dieses Update löst deshalb nichts weiter aus.
@@ -555,7 +567,7 @@ Ein Plugin genügt: `iot_datapoint_after_update` (`iot_datapoint` / `update` / `
 1. Aktive Regeln mit `trigger_datapoint_id = datapoint_id` lesen, sortiert nach `sorting`.
 2. Regel passt, wenn `trigger_value` = `new` bzw. = `event`.
 3. Hat die Regel eine Bedingung, den Istwert des `condition_datapoint` prüfen (4.2), sonst die Regel überspringen.
-4. Für jede passende Regel den Sollwert des `action_datapoint` schreiben (`toggle` vom Istwert aus, 5.2, 3).
+4. Für jede passende Regel den Sollwert des `action_datapoint` schreiben (`toggle` vom Istwert aus, 5.2, 3), mit `delay` dazu den Plan im selben Update. Ist `action_value` leer, nur den Plan schreiben (6.8).
 5. `output`: `{"rules": [<id>, …]}` der ausgeführten Regeln.
 
 Die Engine schreibt nur Sollwerte. Gesendet wird über das Plugin am Sollwert (6.2).
@@ -582,11 +594,12 @@ restapi/<instance>/solution/iot/event/iot_datapoint/state/<id>
 ```json
 {"id": 63, "name": "Strahler Hof", "capability": "switch", "room": "Garten",
  "target_value": "off", "actual_value": "off", "actual_on": "2026-12-21T22:22:20",
- "ack_state": "ack", "ack_on": "2026-12-21T22:23:00", "is_enabled": true}
+ "ack_state": "ack", "ack_on": "2026-12-21T22:23:00", "is_enabled": true,
+ "delayed_target_value": null, "delayed_target_on": null}
 ```
 
 - Immer der vollständige Zustand, nicht nur die geänderten Felder. Durch `retain` hat ein Dashboard beim Verbinden sofort alle Zustände (`…/iot_datapoint/state/+`), ein erneutes Senden aller Zustände ist nicht vorgesehen.
-- Gesendet wird, wenn sich `name`, `room_id`, `target_value`, `actual_value`, `ack_state` oder `is_enabled` ändert, auch beim `nack` aus `iot_datapoint_pending_timeout` (6.4), das mehrere Datensätze auf einmal ändert.
+- Gesendet wird, wenn sich `name`, `room_id`, `target_value`, `actual_value`, `ack_state`, `is_enabled`, `delayed_target_value` oder `delayed_target_on` ändert, auch beim `nack` aus `iot_datapoint_pending_timeout` (6.4), das mehrere Datensätze auf einmal ändert.
 - Gelöschter Datenpunkt: leere Nachricht mit `retain`, das Topic verschwindet.
 
 **Ereignisse von Tastern**, ohne `retain`, damit ein Dashboard nach dem Verbinden kein altes Ereignis als neu sieht. `last_event` steht deshalb nicht im Zustand:
@@ -616,8 +629,12 @@ Mit `update_record` kann ein Modell `target_value` zwar ändern, erkennt aber ni
 | Parameter | Typ | Pflicht | Bedeutung |
 |---|---|---|---|
 | `datapoint_id` | integer | ja | Datenpunkt mit der Fähigkeit `switch` |
-| `value` | `on`, `off`, `toggle` | ja | `toggle` wird aus dem Istwert berechnet wie bei Regeln (5.2, 3) |
+| `value` | `on`, `off`, `toggle` | ohne Plan | `toggle` wird aus dem Istwert berechnet wie bei Regeln (5.2, 3) |
 | `ack` | boolean | nein, Vorgabe `false` | siehe unten |
+| `delayed_target_value` | `on`, `off` | nein | wird nach `delay` Minuten gesetzt (6.8), nur zusammen mit `delay` |
+| `delay` | integer | nein | Verzögerung in Minuten |
+
+**Verzögert schalten:** `{"datapoint_id": 63, "value": "on", "delayed_target_value": "off", "delay": 10}` schaltet sofort ein und nach 10 Minuten aus. Ohne `value` wird nur der Plan geschrieben, gesendet wird erst zum Zeitpunkt. `ack=true` braucht ein `value`. Ein Aufruf mit `value` ohne `delay` löscht einen vorhandenen Plan.
 
 **`ack=false`: schalten.** Setzt den Sollwert. Danach der bekannte Ablauf (5.4): Befehl an das Gerät, `pending`, `ack` oder `nack`, Regeln mit der Rückmeldung. Das Tool wartet nicht auf die Bestätigung (entschieden 22.12.2026) und antwortet meist mit `pending`.
 
@@ -631,12 +648,13 @@ Mit `update_record` kann ein Modell `target_value` zwar ändern, erkennt aber ni
 
 ```json
 {"datapoint_id": 63, "name": "Strahler Hof", "target_value": "on",
- "actual_value": "off", "ack_state": "pending", "sent": true}
+ "actual_value": "off", "ack_state": "pending", "sent": true,
+ "delayed_target_value": null, "delayed_target_on": null}
 ```
 
-**Beschreibung für das Modell** (`api_mcp_tool.description`, Entwurf):
+**Beschreibung für das Modell** (`api_mcp_tool.description`, höchstens 1000 Zeichen):
 
-> Schaltet ein echtes Gerät im Haus (Lampe, Steckdose, Relais) über seinen Datenpunkt ein oder aus, value on, off oder toggle. Zum Schalten immer ack=false: dann wird ein Befehl an das Gerät gesendet; ack_state ist danach meist "pending", die Bestätigung des Geräts kommt nach wenigen Sekunden (get_record auf iot_datapoint, ack_state "ack" oder "nack"). ack=true schaltet NICHTS: Soll- und Istwert werden nur in der Datenbank auf value gesetzt und als bestätigt markiert, Regeln laufen wie bei einer Rückmeldung. ack=true nur für Datenpunkte ohne Gerät (Variablen, device_id, sensor_id, iob_state und action leer) oder wenn der Nutzer ausdrücklich sagt, dass das Gerät schon so steht. Datenpunkte mit query_records auf iot_datapoint (capability = switch) suchen.
+> Schaltet ein echtes Gerät im Haus (Lampe, Steckdose, Relais) über seinen Datenpunkt, value on, off oder toggle. Zum Schalten immer ack=false: ein Befehl geht an das Gerät, ack_state ist danach meist pending, die Bestätigung kommt nach wenigen Sekunden (get_record auf iot_datapoint, ack_state ack oder nack). Verzögert: delayed_target_value mit delay in Minuten, z. B. value=on, delayed_target_value=off, delay=10 für 10 Minuten an, ohne value nur später schalten. Die restapi führt das selbst aus, nicht warten. Ein Aufruf ohne delay löscht den Plan. ack=true schaltet NICHTS: setzt Soll- und Istwert nur in der Datenbank, Regeln laufen wie bei einer Rückmeldung. Nur für Datenpunkte ohne Gerät (device_id, sensor_id, iob_state und action leer) oder wenn der Nutzer ausdrücklich sagt, dass das Gerät schon so steht. Datenpunkte mit query_records auf iot_datapoint (capability = switch) suchen.
 
 **Umsetzung:**
 
@@ -672,11 +690,36 @@ Nächste freie ID am 19.12.2026: 10000052.
 | 10000068 | `iot_plugin_shelly_energy` | `iot_shelly_events` | `mqtt_message` | `after` (Sortierung 200, `docs/energy-counter.md`) |
 | 10000069 | `iot_energy_counter_channel` | `iot_energy_counter` | `insert` | `before` (`docs/energy-counter.md`) |
 | 10000070 | `iot_energy_counter_channel` | `iot_energy_counter` | `update` | `before` (`docs/energy-counter.md`) |
+| 10000071 | `iot_datapoint_delayed_target` | `$timer_every_minute` | `execute` | `after` (6.8, Sortierung 90) |
+
+### 6.8 Verzögerter Sollwert `iot_datapoint_delayed_target`
+
+Ein Datenpunkt merkt sich höchstens einen **Plan**: `delayed_target_value` wird zum Zeitpunkt `delayed_target_on` zum Sollwert. Damit gehen Treppenlicht („an, nach 5 Minuten aus“) und Einschaltverzögerung. Geschrieben wird der Plan von Regeln (4.2) und `iot_datapoint_set` (6.6). Er steht in der Datenbank und übersteht damit einen Neustart: Ein verpasster Zeitpunkt wird beim nächsten Lauf nachgeholt. Auf den Geräten wird nichts eingestellt.
+
+**Der letzte Schaltbefehl gewinnt:**
+
+| Was passiert | Plan |
+|---|---|
+| Regel oder `iot_datapoint_set` mit `delay` | wird ersetzt, die Zeit beginnt von vorn |
+| neuer Sollwert ohne `delay` (Regel, UI, Dashboard, `iot_datapoint_set`), auch mit demselben Wert | wird gelöscht |
+| Gerät wird direkt umgeschaltet (Shelly-App), der Sollwert gleicht sich an | wird gelöscht |
+| Gerät bestätigt den gerade gesetzten Sollwert | bleibt |
+
+Schaltet eine zweite Regel dasselbe Licht ohne `delay` ein, bleibt es also an. Beim Treppenlicht braucht deshalb jede Regel mit `action_value` `on` auch ihr `delayed_action_value` `off`. Eine Regel „Licht wird `on` → `off` nach 30 Minuten“ fängt das nicht ab: Brennt das Licht schon, ändert sich der Istwert nicht, und die Regel löst nicht aus. Umgekehrt ersetzt sie beim Einschalten den Plan einer Taster-Regel, weil sie erst nach der Rückmeldung läuft. Das Formular des Datenpunkts speichert immer auch den Sollwert, Speichern löscht den Plan deshalb ebenfalls.
+
+**Ablauf** (`$timer_every_minute`, `after`, synchron, vor `iot_datapoint_pending_timeout`), für jeden fälligen Plan:
+
+1. Datenpunkt oder Fähigkeit abgeschaltet: Plan löschen, nicht schalten.
+2. Sonst `delayed_target_value` als Sollwert schreiben, nur wenn der Plan noch derselbe ist. Gesendet wird wie immer über `iot_datapoint_after_update` (6.2).
+3. Der Plan bleibt stehen, bis der Istwert dem geplanten Wert entspricht. Solange das Gerät nicht antwortet, wird der Befehl jede Minute noch einmal gesendet. `ack_state` bleibt dabei unberührt und wird nach der Wartezeit `nack` (4.4).
+4. Ohne Herkunft, an die gesendet werden kann, würde nie etwas bestätigt: Der Plan wird einmal ausgeführt und gelöscht, `ack_state` wird `nack`.
+
+**Genauigkeit:** Geschaltet wird bis zu etwa einer Minute nach dem Zeitpunkt. Für Zeiten unter einer Minute ist das nicht gedacht. Eine Bedingung der Regel wird nur beim Auslösen geprüft, nicht noch einmal zum Zeitpunkt.
 
 ## 7. Metadaten in der restapi
 
 - `api_table`: `iot_datapoint` (10033, Beschreibungsfeld `name`), `iot_rule` (10034, Beschreibungsfeld `name`), `iot_datapoint_capability` (10035, ID-Typ `string`, Beschreibungsfeld `name`), alle mit Beschreibung für MCP und Agenten (`api_table.description`).
-- Feldinstanzen mit Lookups: `capability` → `iot_datapoint_capability`, `room_id` → `iot_room`, `device_id` → `iot_device`, `device_channel_id` → `iot_device_channel`, `sensor_id` → `iot_sensor`, `trigger_datapoint_id` und `action_datapoint_id` → `iot_datapoint`. `actual_value`, `actual_on`, `last_event`, `target_on`, `ack_state`, `ack_on`, `device_id` und `channel` mit `{"disabled": true}`.
+- Feldinstanzen mit Lookups: `capability` → `iot_datapoint_capability`, `room_id` → `iot_room`, `device_id` → `iot_device`, `device_channel_id` → `iot_device_channel`, `sensor_id` → `iot_sensor`, `trigger_datapoint_id` und `action_datapoint_id` → `iot_datapoint`. `actual_value`, `actual_on`, `last_event`, `target_on`, `ack_state`, `ack_on`, `delayed_target_value`, `delayed_target_on`, `device_id` und `channel` mit `{"disabled": true}`.
 - `api_setting`: `iot.datapoint.pending_timeout_sec` = `30` (`INSERT IGNORE`, Lösung 10000).
 - Feld `action` („Sende-Aktion (iot_send_...)“) in `iot_datapoint`. Die Prüfung von Präfix und Herkunft macht `iot_datapoint_channel` (vor `insert`/`update`).
 - `api_mcp_tool`: `smarthome_set_datapoint` (Aktion `iot_datapoint_set`, `is_read_only=0`, `is_agent_default=0`, mit `output_schema`).
@@ -724,6 +767,7 @@ Nächste freie ID am 19.12.2026: 10000052.
 - Status-Push (6.5): Sollwert und `ack` landen im Zustand mit `retain`, Anlegen und Löschen (leere Nachricht), `nack` mehrerer Datenpunkte, Taster-Ereignis ohne `retain`
 - `iot_datapoint_set` (6.6): `ack=false` sendet, `ack=true` sendet nicht und startet Regeln, bestätigt ein `nack`, `toggle`, ohne Herkunft, Ablehnungen
 - Herkunft `action`: Aufruf und spätere Bestätigung, Bestätigung während des Sendens bleibt `ack`, Fehler der Aktion `nack`, Präfix und höchstens eine Herkunft beim Speichern
+- Verzögerter Sollwert (6.8): Treppenlicht von Anfang bis Ende, erneutes Auslösen, Einschaltverzögerung ohne `action_value`, Löschen durch einen Befehl ohne Plan, nicht erreichbares Gerät (neuer Versuch, `nack`), abgeschaltet und ohne Herkunft, ersetzter Plan, Prüfungen
 
 Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
 
@@ -741,6 +785,7 @@ Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
 | – | Bedingung an Regeln: `condition_datapoint_id`, `condition_operator`, `condition_value` (4.2, 6.3) | umgesetzt (21.12.2026) |
 | – | Status an ein Dashboard: `iot_datapoint_publish_state`, Topics `…/iot_datapoint/state/<id>` und `…/event/<id>` (6.5) | umgesetzt (22.12.2026) |
 | – | MCP-Tool `smarthome_set_datapoint`, Aktion `iot_datapoint_set` (6.6), Herkunft `action` für eigene Plugins, `pending` vor dem Senden (4.1, 6.2) | umgesetzt (22.12.2026) |
+| – | Verzögerter Sollwert: `delayed_action_value` und `delay` an Regeln, `delayed_target_value` und `delayed_target_on` am Datenpunkt, `iot_datapoint_delayed_target` (6.8) | umgesetzt (28.12.2026) |
 
 - **Regeln:** `iot_datapoint_after_update` ruft `iot_rule_execute` mit `required=False` auf. Ist der Handler auf einer Instanz abgeschaltet, laufen keine Regeln, Schalten und `ack_state` funktionieren weiter.
 - **IDs für spätere Stufen:** Handler 10000057 (`iot_datapoint_iob`).
@@ -770,7 +815,7 @@ Dazu der Architekturtest (`tools/architecture.py`) für die neuen Plugins.
 ## 13. Folgethemen
 
 - Weitere Bedingungen an Regeln (`iot_rule_condition`: Uhrzeit, Sonne, mehrere Datenpunkte). Eine Bedingung auf einen Datenpunkt gibt es schon (4.2)
-- mehrere Aktionen und Verzögerung (`iot_rule_action`, „aus nach 5 min“, Neustart bei erneutem Auslösen)
+- mehrere Aktionen je Regel (`iot_rule_action`). Eine Verzögerung gibt es schon (6.8)
 - Szenen (`iot_scene`)
 - Quelle einer Änderung (restapi, App, ioBroker) und Pausieren der Automatik nach Bedienung von Hand
 - Zeit-Auslöser über `api_schedule`

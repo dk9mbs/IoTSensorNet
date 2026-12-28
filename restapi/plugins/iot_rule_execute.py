@@ -11,6 +11,10 @@ import iot_lib_datapoint as datapoints
 # datapoint meets condition_operator (=, !=, < or >, empty means =) and
 # condition_value. A disabled or missing condition datapoint, or one without
 # actual value, does not meet it.
+# delayed_action_value and delay (minutes) are passed to the datapoint as plan
+# (delayed_target_value, delayed_target_on), executed by
+# iot_datapoint_delayed_target. With an empty action_value only the plan is
+# written (switch on delay). Without delay a stored plan is removed.
 # output: {"rules": [<id of the executed rules>]}
 #
 
@@ -51,6 +55,8 @@ def _rules(api, datapoint_id):
             <field name="trigger_value" table_alias="r"/>
             <field name="action_datapoint_id" table_alias="r"/>
             <field name="action_value" table_alias="r"/>
+            <field name="delayed_action_value" table_alias="r"/>
+            <field name="delay" table_alias="r"/>
             <field name="condition_datapoint_id" table_alias="r"/>
             <field name="condition_operator" table_alias="r"/>
             <field name="condition_value" table_alias="r"/>
@@ -77,7 +83,20 @@ def _run(api, rule):
         api.log.info(f"Rule {rule['id']}: condition on datapoint {rule['condition_datapoint_id']} not met")
         return False
 
+    delayed=None
+    if rule['delayed_action_value'] not in (None, ""):
+        delay=datapoints.parse_delay(rule['delay'])
+        if rule['delayed_action_value'] not in datapoints.SWITCH_VALUES or delay==None:
+            api.log.warning(f"Rule {rule['id']}: invalid delayed_action_value {rule['delayed_action_value']} or delay {rule['delay']}")
+            return False
+        delayed=datapoints.plan(rule['delayed_action_value'], delay)
+
     value=rule['action_value']
+    if value in (None, "") and delayed!=None:
+        api.log.info(f"Rule {rule['id']} ({rule['name']}): datapoint {target['id']} -> {rule['delayed_action_value']} in {delay} min")
+        datapoints.set_plan(api, target['id'], delayed)
+        return True
+
     if value not in ACTION_VALUES:
         api.log.warning(f"Rule {rule['id']}: invalid action_value {value}")
         return False
@@ -87,7 +106,7 @@ def _run(api, rule):
         value='off' if target['actual_value']=='on' else 'on'
 
     api.log.info(f"Rule {rule['id']} ({rule['name']}): datapoint {target['id']} -> {value}")
-    datapoints.set_target(api, target['id'], value)
+    datapoints.set_target(api, target['id'], value, delayed=delayed)
     return True
 
 def _condition_met(api, rule):

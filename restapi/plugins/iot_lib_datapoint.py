@@ -24,17 +24,62 @@ SHELLY_SRC="iot_restapi/shelly/status"
 ORIGIN_FIELDS=['device_id', 'channel', 'sensor_id', 'iob_state']
 
 FIELDS=['id', 'name', 'capability', 'device_id', 'channel', 'sensor_id', 'iob_state', 'action',
-    'target_value', 'actual_value', 'actual_on', 'last_event', 'last_packet_id', 'ack_state', 'is_enabled']
+    'target_value', 'actual_value', 'actual_on', 'last_event', 'last_packet_id', 'ack_state', 'is_enabled',
+    'delayed_target_value', 'delayed_target_on']
 
 # actions a datapoint may call to send (field action)
 SEND_ACTION_PREFIX="iot_send_"
 SWITCH_VALUES=('on', 'off')
+# longest delay of a delayed target value: one year in minutes
+MAX_DELAY=525600
+NO_PLAN={"delayed_target_value": None, "delayed_target_on": None}
 # BTHome: how long a packet id is compared with the one of the last event
 PACKET_REPEAT_SEC=60
 CONTACT_VALUES={"1": "open", "0": "closed"}
 
 class SendError(Exception):
     pass
+
+#
+# Delay in minutes as int (whole number from 1 to MAX_DELAY, also as text),
+# or None if it is not valid.
+#
+def parse_delay(value):
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        return None
+    text=str(value).strip()
+    if not text.isascii() or not text.isdigit() or len(text)>9:
+        return None
+    delay=int(text)
+    return delay if 1<=delay<=MAX_DELAY else None
+
+#
+# Plan of a delayed target value (fields of iot_datapoint): value in delay
+# minutes from now, executed by iot_datapoint_delayed_target.
+#
+def plan(value, delay):
+    return {"delayed_target_value": normalize_value(value),
+        "delayed_target_on": datetime.datetime.now()+datetime.timedelta(minutes=delay)}
+
+def has_plan(datapoint):
+    return datapoint['delayed_target_on'] not in (None, "") or datapoint['delayed_target_value'] not in (None, "")
+
+#
+# True if the time of the plan is reached.
+#
+def is_plan_due(datapoint, now=None):
+    planned_on=datapoint['delayed_target_on']
+    if planned_on in (None, ""):
+        return False
+    if not isinstance(planned_on, datetime.datetime):
+        planned_on=datetime.datetime.fromisoformat(str(planned_on))
+    return planned_on<=(now or datetime.datetime.now())
+
+#
+# True if send() knows a way to the device (Shelly channel or action).
+#
+def has_send_origin(datapoint):
+    return bool(datapoint.get('device_id') or datapoint.get('action'))
 
 #
 # True if the name may be used as action of a datapoint.
@@ -165,7 +210,8 @@ def read_by_origin(api, origin, button=False):
 def is_active(datapoint):
     return datapoint['is_enabled']!=0 and datapoint['capability_is_enabled']!=0
 
-def _update(api, datapoint_id, values, run_as_system=True):
+def _update(api, datapoint_id, values, run_as_system=True, conditions=()):
+    conditions="\n".join(conditions)
     fields="\n".join(f'<field name="{name}" value="{api.db.escape(value)}"/>' for name, value in values.items())
     fetch=f"""
     <restapi type="update">
@@ -173,8 +219,9 @@ def _update(api, datapoint_id, values, run_as_system=True):
         <fields>
             {fields}
         </fields>
-        <filter>
+        <filter type="and">
             <condition field="id" value="{api.db.escape(datapoint_id)}"/>
+            {conditions}
         </filter>
     </restapi>
     """
@@ -239,20 +286,69 @@ def _is_known_packet(datapoint, packet_id, now):
 
 #
 # Sets the target value of a datapoint (UI, rules). The command to the device
-# is sent by iot_datapoint_after_update.
+# is sent by iot_datapoint_after_update. delayed: a plan() written in the
+# same update, without it iot_datapoint_after_update removes a stored plan.
 #
-def set_target(api, datapoint_id, value, run_as_system=True):
-    _update(api, datapoint_id, {"target_value": normalize_value(value), "target_on": datetime.datetime.now()}, run_as_system)
+def set_target(api, datapoint_id, value, run_as_system=True, delayed=None):
+    values={"target_value": normalize_value(value), "target_on": datetime.datetime.now()}
+    _update(api, datapoint_id, {**values, **(delayed or {})}, run_as_system)
+
+#
+# Writes only the plan, the target value stays and nothing is sent. Replaces
+# a stored plan, NO_PLAN removes it.
+#
+def set_plan(api, datapoint_id, delayed, run_as_system=True):
+    _update(api, datapoint_id, delayed, run_as_system)
+
+#
+# Executes a due plan: the planned value becomes the target value, only if
+# the plan is still the one that was read (a command may have replaced it).
+# keep_plan: the plan stays until the device confirms it, so it is tried
+# again with the next run.
+#
+def execute_plan(api, datapoint, keep_plan):
+    value=datapoint['delayed_target_value']
+    planned_on=datapoint['delayed_target_on']
+    values={"target_value": value, "target_on": datetime.datetime.now()}
+    if keep_plan:
+        values['delayed_target_value']=value
+        values['delayed_target_on']=planned_on
+    _update(api, datapoint['id'], values, conditions=[
+        f'<condition field="delayed_target_value" value="{api.db.escape(value)}"/>',
+        f'<condition field="delayed_target_on" value="{api.db.escape(planned_on)}"/>'])
+
+#
+# Active and inactive datapoints with a due plan.
+#
+def read_due_plans(api):
+    fetch=f"""
+    <restapi type="select">
+        <table name="iot_datapoint" alias="d"/>
+        <select>
+            <field name="id" table_alias="d"/>
+        </select>
+        <filter type="and">
+            <condition field="delayed_target_on" alias="d" value="{api.db.escape(datetime.datetime.now())}" operator="&lt;="/>
+        </filter>
+        <orderby>
+            <field name="delayed_target_on" alias="d" sort="ASC"/>
+            <field name="id" alias="d" sort="ASC"/>
+        </orderby>
+    </restapi>
+    """
+    rows=api.db.fetchxml(fetch, run_as_system=True, fetch_mode=0).get_result()
+    return [read(api, row['id']) for row in rows]
 
 #
 # Feedback without device (iot_datapoint_set with ack=true): target and
 # actual value in one update, iot_datapoint_after_update then sets ack and
 # runs the rules like after a status message of a device. Nothing is sent.
 #
-def set_confirmed(api, datapoint_id, value, run_as_system=True):
+def set_confirmed(api, datapoint_id, value, run_as_system=True, delayed=None):
     now=datetime.datetime.now()
     value=normalize_value(value)
-    _update(api, datapoint_id, {"target_value": value, "target_on": now, "actual_value": value, "actual_on": now}, run_as_system)
+    values={"target_value": value, "target_on": now, "actual_value": value, "actual_on": now}
+    _update(api, datapoint_id, {**values, **(delayed or {})}, run_as_system)
 
 #
 # Writes ack_state and ack_on (and further fields without effect on the
