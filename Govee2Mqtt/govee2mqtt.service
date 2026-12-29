@@ -6,7 +6,7 @@ After=network-online.target
 [Service]
 DynamicUser=yes
 LoadCredential=config:/etc/govee2mqtt.conf
-ExecStart=/usr/bin/python3 /opt/govee2mqtt/govee2mqtt.py -c ${CREDENTIALS_DIRECTORY}/config
+ExecStart=/opt/govee2mqtt/.venv/bin/python /opt/govee2mqtt/govee2mqtt.py -c ${CREDENTIALS_DIRECTORY}/config
 Restart=always
 RestartSec=10
 ProtectHome=yes

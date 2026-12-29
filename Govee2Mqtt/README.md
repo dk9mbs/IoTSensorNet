@@ -28,8 +28,10 @@ wird bei der nächsten Abfrage erkannt (`poll_sec`).
 ## Installation (Debian)
 
 ```bash
-sudo apt install python3-paho-mqtt
+sudo apt install python3-venv
 sudo install -D -m 755 govee2mqtt.py /opt/govee2mqtt/govee2mqtt.py
+sudo python3 -m venv /opt/govee2mqtt/.venv
+sudo /opt/govee2mqtt/.venv/bin/pip install -r requirements.txt
 sudo install -m 600 govee2mqtt.conf.example /etc/govee2mqtt.conf
 sudo nano /etc/govee2mqtt.conf
 sudo install -m 644 govee2mqtt.service /etc/systemd/system/
