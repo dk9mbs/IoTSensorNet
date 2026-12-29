@@ -5,8 +5,8 @@
   MQTT <name>/events/rpc  NotifyStatus <- Bridge <- Status der Lampe
 
 <name> entsteht aus Modell und Govee-Geraete-ID, z. B. shellygoveeh60b2-aabbccddeeff0011.
-<id> ist die ID aus iot_device: mit einem Eintrag in [ids] die eines vorhandenen Geraets,
-sonst gleich <name>. Sie steht auch als src in jeder Meldung, daran erkennt die restapi das Geraet.
+<id> ist die MAC-Adresse der Lampe, unter der sie der Netzwerkscan in iot_device fuehrt. Sie steht
+auch als src in jeder Meldung, daran erkennt die restapi das Geraet.
 Bestaetigt wird erst, wenn die Lampe den neuen Zustand selbst gemeldet hat.
 
 Aufruf: govee_shelly_bridge.py -c /etc/govee-shelly-bridge.conf [--debug]
@@ -25,6 +25,7 @@ import warnings
 
 import paho.mqtt.client as mqtt
 
+ARP_TABLE = "/proc/net/arp"
 MULTICAST_IP = "239.255.255.250"
 PORT_SCAN, PORT_RECEIVE, PORT_COMMAND = 4001, 4002, 4003
 
@@ -37,10 +38,10 @@ log = logging.getLogger("bridge")
 
 
 class Lamp:
-    def __init__(self, device, sku, ip, device_id=None):
+    def __init__(self, device, sku, ip, mac):
         # Meldungen muessen auf shelly.../events/rpc kommen, sonst nimmt die restapi sie nicht an
         self.name = f"shellygovee{sku.lower()}-{device.replace(':', '').lower()}"
-        self.id = device_id or self.name  # iot_device.id
+        self.id = mac  # iot_device.id
         self.device = device
         self.sku = sku
         self.ip = ip
@@ -67,7 +68,7 @@ class Bridge:
         self.ssid = config.get("govee", "ssid", fallback="")
         self.scan_ips = _list(config.get("govee", "scan_ips", fallback=""))
         self.ignore = {name.upper() for name in _list(config.get("govee", "ignore", fallback=""))}
-        self.ids = _read_ids(config)
+        self.no_mac = set()         # Lampen ohne MAC, nur einmal melden
         self.bind_ip = config.get("govee", "bind_ip", fallback="").strip()
 
         self.lamps = {}             # Govee-Geraete-ID -> Lamp
@@ -234,7 +235,13 @@ class Bridge:
             return
         lamp = self.lamps.get(device)
         if lamp is None:
-            lamp = self.lamps[device] = Lamp(device, sku, ip, self.ids.get(device))
+            mac = _read_mac(ip)
+            if mac is None:  # beim naechsten Scan neuer Versuch
+                if device not in self.no_mac:
+                    self.no_mac.add(device)
+                    log.warning("Lampe %s (%s): keine MAC in der ARP-Tabelle, steht sie im selben Netz?", device, ip)
+                return
+            lamp = self.lamps[device] = Lamp(device, sku, ip, mac)
             log.info("Lampe gefunden: %s (Govee-ID %s, %s, %s)", lamp.id, device, sku, ip)
             self._announce(lamp)
         elif lamp.ip != ip:
@@ -354,17 +361,14 @@ class Bridge:
         return {"was_on": lamp.on}
 
 
-def _read_ids(config):
-    """[ids]: Govee-Geraete-ID = ID in iot_device"""
-    ids = {}
-    for device, device_id in (config.items("ids") if config.has_section("ids") else []):
-        device_id = device_id.strip()
-        if not device_id or re.search(r"[+#/\s]", device_id):
-            raise ValueError(f"[ids] {device}: ungueltige ID '{device_id}'")
-        if device_id in ids.values():
-            raise ValueError(f"[ids] {device_id} ist mehrfach vergeben")
-        ids[device.upper()] = device_id
-    return ids
+def _read_mac(ip):
+    """MAC zur IP aus der ARP-Tabelle (Linux), geschrieben wie in iot_device, oder None."""
+    with open(ARP_TABLE, encoding="ascii") as file:
+        for line in file.readlines()[1:]:
+            fields = line.split()  # IP, Typ, Flags, MAC, Maske, Schnittstelle
+            if len(fields) >= 4 and fields[0] == ip and fields[3] != "00:00:00:00:00:00":
+                return fields[3].upper()
+    return None
 
 
 def _list(text):
@@ -386,7 +390,7 @@ def main():
     args = parser.parse_args()
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO, format="%(levelname)s %(message)s")
 
-    config = configparser.ConfigParser(interpolation=None, delimiters=("=",))  # % im Passwort und : in IDs sind erlaubt
+    config = configparser.ConfigParser(interpolation=None)  # % im Passwort ist erlaubt
     try:
         with open(args.config, encoding="utf-8") as file:
             config.read_file(file)
