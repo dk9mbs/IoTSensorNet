@@ -21,3 +21,8 @@ scan_sec = 60
 full_status_sec = 300
 # eigene IP, nur bei mehreren Netzwerkkarten
 bind_ip =
+
+# Lampen, die es in iot_device schon gibt: Govee-Geraete-ID = ID in iot_device.
+# Ohne Eintrag legt die restapi ein neues Geraet shellygovee... an.
+[ids]
+# AA:BB:CC:DD:EE:FF:00:11 = AA:BB:CC:DD:EE:FF

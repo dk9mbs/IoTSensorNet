@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Govee-Lampen per MQTT schalten, als waeren es Shellys (Gen2, ein Kanal).
 
-  MQTT <id>/rpc         Switch.Set  -> Bridge -> Govee-LAN-API (UDP)
-  MQTT <id>/events/rpc  NotifyStatus <- Bridge <- Status der Lampe
+  MQTT <id>/rpc           Switch.Set  -> Bridge -> Govee-LAN-API (UDP)
+  MQTT <name>/events/rpc  NotifyStatus <- Bridge <- Status der Lampe
 
-Die ID entsteht aus Modell und Govee-Geraete-ID, z. B. shellygoveeh60b2-aabbccddeeff0011.
+<name> entsteht aus Modell und Govee-Geraete-ID, z. B. shellygoveeh60b2-aabbccddeeff0011.
+<id> ist die ID aus iot_device: mit einem Eintrag in [ids] die eines vorhandenen Geraets,
+sonst gleich <name>. Sie steht auch als src in jeder Meldung, daran erkennt die restapi das Geraet.
 Bestaetigt wird erst, wenn die Lampe den neuen Zustand selbst gemeldet hat.
 
 Aufruf: govee_shelly_bridge.py -c /etc/govee-shelly-bridge.conf [--debug]
@@ -35,8 +37,10 @@ log = logging.getLogger("bridge")
 
 
 class Lamp:
-    def __init__(self, device, sku, ip):
-        self.id = f"shellygovee{sku.lower()}-{device.replace(':', '').lower()}"
+    def __init__(self, device, sku, ip, device_id=None):
+        # Meldungen muessen auf shelly.../events/rpc kommen, sonst nimmt die restapi sie nicht an
+        self.name = f"shellygovee{sku.lower()}-{device.replace(':', '').lower()}"
+        self.id = device_id or self.name  # iot_device.id
         self.device = device
         self.sku = sku
         self.ip = ip
@@ -63,6 +67,7 @@ class Bridge:
         self.ssid = config.get("govee", "ssid", fallback="")
         self.scan_ips = _list(config.get("govee", "scan_ips", fallback=""))
         self.ignore = {name.upper() for name in _list(config.get("govee", "ignore", fallback=""))}
+        self.ids = _read_ids(config)
         self.bind_ip = config.get("govee", "bind_ip", fallback="").strip()
 
         self.lamps = {}             # Govee-Geraete-ID -> Lamp
@@ -125,7 +130,7 @@ class Bridge:
                     self._work(lamp, now)
         finally:
             for lamp in self.lamps.values():
-                info = self._publish(f"{lamp.id}/online", "false", retain=True)
+                info = self._publish(f"{lamp.name}/online", "false", retain=True)
                 if info is not None:
                     try:
                         info.wait_for_publish(1)
@@ -177,7 +182,7 @@ class Bridge:
             if lamp.missed >= OFFLINE_POLLS and lamp.online:
                 lamp.online = False
                 log.warning("%s: Lampe %s antwortet nicht mehr", lamp.id, lamp.ip)
-                self._publish(f"{lamp.id}/online", "false", retain=True)
+                self._publish(f"{lamp.name}/online", "false", retain=True)
             lamp.missed += 1
             self._send(lamp.ip, PORT_COMMAND, "devStatus", {})
         # haelt last_scan_on in iot_device aktuell, aber nur solange die Lampe antwortet
@@ -229,8 +234,8 @@ class Bridge:
             return
         lamp = self.lamps.get(device)
         if lamp is None:
-            lamp = self.lamps[device] = Lamp(device, sku, ip)
-            log.info("Lampe gefunden: %s (%s, %s)", lamp.id, sku, ip)
+            lamp = self.lamps[device] = Lamp(device, sku, ip, self.ids.get(device))
+            log.info("Lampe gefunden: %s (Govee-ID %s, %s, %s)", lamp.id, device, sku, ip)
             self._announce(lamp)
         elif lamp.ip != ip:
             log.info("%s: neue IP %s (bisher %s)", lamp.id, ip, lamp.ip)
@@ -244,7 +249,7 @@ class Bridge:
         if not lamp.online:
             lamp.online = True
             log.info("%s: Lampe ist erreichbar", lamp.id)
-            self._publish(f"{lamp.id}/online", "true", retain=True)
+            self._publish(f"{lamp.name}/online", "true", retain=True)
             lamp.next_full = 0.0
         if lamp.target is not None:
             if on != lamp.target:
@@ -263,7 +268,7 @@ class Bridge:
         if not self.connected:
             return
         self.client.subscribe(f"{lamp.id}/rpc", qos=1)
-        self._publish(f"{lamp.id}/online", _bool(lamp.online), retain=True)
+        self._publish(f"{lamp.name}/online", _bool(lamp.online), retain=True)
         lamp.next_full = 0.0
 
     def _publish(self, topic, payload, retain=False):
@@ -276,8 +281,8 @@ class Bridge:
 
     def _notify(self, lamp, method, status):
         params = {"ts": round(time.time(), 2), **status}
-        self._publish(f"{lamp.id}/events/rpc",
-                      {"src": lamp.id, "dst": f"{lamp.id}/events", "method": method, "params": params})
+        self._publish(f"{lamp.name}/events/rpc",
+                      {"src": lamp.id, "dst": f"{lamp.name}/events", "method": method, "params": params})
 
     def _publish_output(self, lamp):
         if self.connected:
@@ -349,6 +354,19 @@ class Bridge:
         return {"was_on": lamp.on}
 
 
+def _read_ids(config):
+    """[ids]: Govee-Geraete-ID = ID in iot_device"""
+    ids = {}
+    for device, device_id in (config.items("ids") if config.has_section("ids") else []):
+        device_id = device_id.strip()
+        if not device_id or re.search(r"[+#/\s]", device_id):
+            raise ValueError(f"[ids] {device}: ungueltige ID '{device_id}'")
+        if device_id in ids.values():
+            raise ValueError(f"[ids] {device_id} ist mehrfach vergeben")
+        ids[device.upper()] = device_id
+    return ids
+
+
 def _list(text):
     return [part.strip() for part in text.split(",") if part.strip()]
 
@@ -368,7 +386,7 @@ def main():
     args = parser.parse_args()
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO, format="%(levelname)s %(message)s")
 
-    config = configparser.ConfigParser(interpolation=None)  # % im Passwort ist erlaubt
+    config = configparser.ConfigParser(interpolation=None, delimiters=("=",))  # % im Passwort und : in IDs sind erlaubt
     try:
         with open(args.config, encoding="utf-8") as file:
             config.read_file(file)
