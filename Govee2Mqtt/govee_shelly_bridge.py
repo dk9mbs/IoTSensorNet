@@ -5,8 +5,8 @@
   MQTT <name>/events/rpc  NotifyStatus <- Bridge <- Status der Lampe
 
 <name> entsteht aus Modell und Govee-Geraete-ID, z. B. shellygoveeh60b2-aabbccddeeff0011.
-<id> ist die MAC-Adresse der Lampe, unter der sie der Netzwerkscan in iot_device fuehrt. Sie steht
-auch als src in jeder Meldung, daran erkennt die restapi das Geraet.
+<id> ist die Govee-Geraete-ID, wie die Lampe sie selbst meldet (AA:BB:CC:DD:EE:FF:00:11). Sie steht
+auch als src in jeder Meldung und ist die ID in iot_device.
 Bestaetigt wird erst, wenn die Lampe den neuen Zustand selbst gemeldet hat.
 
 Aufruf: govee_shelly_bridge.py -c /etc/govee-shelly-bridge.conf [--debug]
@@ -25,7 +25,6 @@ import warnings
 
 import paho.mqtt.client as mqtt
 
-ARP_TABLE = "/proc/net/arp"
 MULTICAST_IP = "239.255.255.250"
 PORT_SCAN, PORT_RECEIVE, PORT_COMMAND = 4001, 4002, 4003
 
@@ -38,11 +37,10 @@ log = logging.getLogger("bridge")
 
 
 class Lamp:
-    def __init__(self, device, sku, ip, mac):
+    def __init__(self, device, sku, ip):
         # Meldungen muessen auf shelly.../events/rpc kommen, sonst nimmt die restapi sie nicht an
         self.name = f"shellygovee{sku.lower()}-{device.replace(':', '').lower()}"
-        self.id = mac  # iot_device.id
-        self.device = device
+        self.id = device  # iot_device.id
         self.sku = sku
         self.ip = ip
         self.on = None          # letzter von der Lampe gemeldeter Zustand
@@ -68,7 +66,6 @@ class Bridge:
         self.ssid = config.get("govee", "ssid", fallback="")
         self.scan_ips = _list(config.get("govee", "scan_ips", fallback=""))
         self.ignore = {name.upper() for name in _list(config.get("govee", "ignore", fallback=""))}
-        self.no_mac = set()         # Lampen ohne MAC, nur einmal melden
         self.bind_ip = config.get("govee", "bind_ip", fallback="").strip()
 
         self.lamps = {}             # Govee-Geraete-ID -> Lamp
@@ -235,14 +232,8 @@ class Bridge:
             return
         lamp = self.lamps.get(device)
         if lamp is None:
-            mac = _read_mac(ip)
-            if mac is None:  # beim naechsten Scan neuer Versuch
-                if device not in self.no_mac:
-                    self.no_mac.add(device)
-                    log.warning("Lampe %s (%s): keine MAC in der ARP-Tabelle, steht sie im selben Netz?", device, ip)
-                return
-            lamp = self.lamps[device] = Lamp(device, sku, ip, mac)
-            log.info("Lampe gefunden: %s (Govee-ID %s, %s, %s)", lamp.id, device, sku, ip)
+            lamp = self.lamps[device] = Lamp(device, sku, ip)
+            log.info("Lampe gefunden: %s (%s, %s)", lamp.id, sku, ip)
             self._announce(lamp)
         elif lamp.ip != ip:
             log.info("%s: neue IP %s (bisher %s)", lamp.id, ip, lamp.ip)
@@ -359,16 +350,6 @@ class Bridge:
         lamp.target, lamp.step, lamp.next_step, lamp.deadline = on, 0, now, now + COMMAND_TIMEOUT
         lamp.answered = False
         return {"was_on": lamp.on}
-
-
-def _read_mac(ip):
-    """MAC zur IP aus der ARP-Tabelle (Linux), geschrieben wie in iot_device, oder None."""
-    with open(ARP_TABLE, encoding="ascii") as file:
-        for line in file.readlines()[1:]:
-            fields = line.split()  # IP, Typ, Flags, MAC, Maske, Schnittstelle
-            if len(fields) >= 4 and fields[0] == ip and fields[3] != "00:00:00:00:00:00":
-                return fields[3].upper()
-    return None
 
 
 def _list(text):

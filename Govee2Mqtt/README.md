@@ -10,9 +10,8 @@ MQTT-Broker wie ein Shelly (Gen2, ein Kanal) verhält. An der restapi ist dafür
 | Lampe → alle | `<name>/online` | `true` / `false`, retained |
 
 - `<name>` ist `shellygovee<modell>-<govee-geräte-id>`, z. B. `shellygoveeh60b2-aabbccddeeff0011`.
-- `<id>` ist die MAC-Adresse der Lampe, z. B. `AA:BB:CC:DD:EE:FF`, und steht als `src` in jeder Meldung.
-  Unter dieser ID führt der Netzwerkscan (nmap-Agent) die Lampe in `iot_device`. Die Bridge liest sie aus
-  der ARP-Tabelle, eine Zuordnung in der Konfiguration ist nicht nötig.
+- `<id>` ist die Govee-Geräte-ID, z. B. `AA:BB:CC:DD:EE:FF:00:11`. Die Lampe meldet sie selbst, sie steht
+  als `src` in jeder Meldung und ist die ID in `iot_device`.
 
 `NotifyStatus` kommt erst, wenn die Lampe den Zustand selbst gemeldet hat. Schalten per Govee-App
 wird bei der nächsten Abfrage erkannt (`poll_sec`).
@@ -20,7 +19,7 @@ wird bei der nächsten Abfrage erkannt (`poll_sec`).
 ## Voraussetzungen
 
 - „LAN Control“ ist in der Govee-App je Lampe eingeschaltet.
-- Der Rechner läuft unter Linux und steht im selben Netz wie die Lampen, UDP-Port 4002 ist frei und eingehend erlaubt.
+- Der Rechner steht im selben Netz wie die Lampen, UDP-Port 4002 ist frei und eingehend erlaubt.
 - Der MQTT-Benutzer darf `<id>/rpc` lesen und `<name>/events/rpc`, `<name>/online` und
   `iot_restapi/shelly/status/rpc` schreiben.
 
@@ -37,5 +36,6 @@ sudo systemctl enable --now govee-shelly-bridge
 journalctl -u govee-shelly-bridge -f
 ```
 
-Fehlen Gerät oder Kanal, legt die restapi sie bei der ersten Meldung an. Danach je Lampe einen Datenpunkt
+Fehlen Gerät oder Kanal, legt die restapi sie bei der ersten Meldung an (Hersteller dann `shelly`; soll
+`govee` dort stehen, das Gerät vorher mit der Govee-ID anlegen). Danach je Lampe einen Datenpunkt
 (`iot_datapoint`, Fähigkeit `switch`) mit diesem Gerätekanal anlegen.
