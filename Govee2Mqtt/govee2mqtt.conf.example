@@ -1,5 +1,5 @@
 [mqtt]
-# derselbe Broker, an dem die Shellys haengen (Profil "smarthome" der restapi)
+# Broker aus dem Profil "smarthome" der restapi
 host = BROKER-HOST
 port = 1883
 username = govee

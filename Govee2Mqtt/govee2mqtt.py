@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Govee-Lampen per MQTT schalten, als waeren es Shellys (Gen2, ein Kanal).
+"""Govee-Lampen per MQTT schalten. Die Nachrichten haben das JSON-Format der Shellys (Gen2-RPC).
 
   MQTT <id>/rpc           Switch.Set  -> Bridge -> Govee-LAN-API (UDP)
   MQTT <name>/events/rpc  NotifyStatus <- Bridge <- Status der Lampe
@@ -9,7 +9,7 @@
 auch als src in jeder Meldung und ist die ID in iot_device.
 Bestaetigt wird erst, wenn die Lampe den neuen Zustand selbst gemeldet hat.
 
-Aufruf: govee_shelly_bridge.py -c /etc/govee-shelly-bridge.conf [--debug]
+Aufruf: govee2mqtt.py -c /etc/govee2mqtt.conf [--debug]
 """
 import argparse
 import configparser
@@ -89,7 +89,7 @@ class Bridge:
         return sock
 
     def _create_client(self, config):
-        client_id = config.get("mqtt", "client_id", fallback="govee-shelly-bridge")
+        client_id = config.get("mqtt", "client_id", fallback="govee2mqtt")
         # clean session: Befehle, die waehrend einer Trennung kamen, werden nicht nachgeholt
         if hasattr(mqtt, "CallbackAPIVersion"):  # paho-mqtt 2.x
             with warnings.catch_warnings():  # VERSION1 passt zu 1.x und 2.x, meldet aber "deprecated"
@@ -259,7 +259,7 @@ class Bridge:
         elif on != lamp.published:
             self._publish_output(lamp)
 
-    # --- Shelly -----------------------------------------------------------
+    # --- MQTT -------------------------------------------------------------
 
     def _announce(self, lamp):
         """Nach Verbindungsaufbau oder neu gefundener Lampe."""
@@ -366,7 +366,7 @@ def _bool(value):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("-c", "--config", default="/etc/govee-shelly-bridge.conf")
+    parser.add_argument("-c", "--config", default="/etc/govee2mqtt.conf")
     parser.add_argument("--debug", action="store_true", help="alle Pakete protokollieren")
     args = parser.parse_args()
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO, format="%(levelname)s %(message)s")
