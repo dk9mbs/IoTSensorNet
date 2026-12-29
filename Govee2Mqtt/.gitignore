@@ -1,0 +1,4 @@
+test.conf
+.venv/
+__pycache__/
+*.conf

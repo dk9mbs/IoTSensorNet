@@ -1,0 +1,23 @@
+[mqtt]
+# Broker aus dem Profil "smarthome" der restapi
+host = BROKER-HOST
+port = 1883
+username = govee
+password = PASSWORT
+# bei tls = yes meist port = 8883; ca_file nur bei eigenem Zertifikat
+tls = no
+ca_file =
+
+[govee]
+# Lampen zusaetzlich direkt suchen, falls Multicast sie nicht erreicht (mit Komma getrennt)
+scan_ips =
+# Geraete-IDs oder Modelle, die nicht gemeldet werden sollen
+ignore =
+# WLAN-Name fuer iot_device
+ssid =
+# Abfrage des Zustands: so schnell faellt Schalten per Govee-App auf
+poll_sec = 10
+scan_sec = 60
+full_status_sec = 300
+# eigene IP, nur bei mehreren Netzwerkkarten
+bind_ip =
