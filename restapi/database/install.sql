@@ -1764,6 +1764,26 @@ UPDATE api_mqtt_message_bus SET payload_regex='^(?!.*"payload":\\s*"[0-9a-fA-F]*
 -- Smarthome: Shelly-Meldungen kommen vom internen Broker (docs/smarthome-datapoint-rule.md, 3.3)
 UPDATE api_mqtt_message_bus SET broker_id='smarthome' WHERE id IN (100000004,100000005);
 
+-- Beschreibung KI: nur füllen, wenn leer, eigene Texte bleiben stehen. Braucht eine restapi mit dem Feld description.
+UPDATE api_mqtt_message_bus SET description='Befehle an Shellys (Topic <Shelly-ID>/rpc). Der Regex lässt nur Geräte-IDs zu, die mit shelly beginnen und auf mindestens 12 Zeichen aus Ziffern und Kleinbuchstaben enden. Kein Filter auf den Inhalt. Gehört zum alten Plugin iot_plugin_shelly_sub_switsh_set, das nicht mehr registriert wird.'
+    WHERE id=100000001 AND COALESCE(description,'')='';
+UPDATE api_mqtt_message_bus SET description='Lebenszeichen der dk9mbs-Knoten (Pong). Kein Filter auf den Inhalt. Das Plugin iot_plugin_set_last_heard speichert, wann ein Knoten zuletzt gehört wurde, sowie seine Version und IP-Adresse.'
+    WHERE id=100000002 AND COALESCE(description,'')='';
+UPDATE api_mqtt_message_bus SET description='Statusmeldungen der dk9mbs-Geräte. Kein Filter auf den Inhalt. Gehört zum alten Plugin iot_plugin_dk9mbs_sub_switsh_set, das nicht mehr registriert wird.'
+    WHERE id=100000003 AND COALESCE(description,'')='';
+UPDATE api_mqtt_message_bus SET description='Schnelle Spur der Shellys (Topic <Shelly-ID>/events/rpc): Schaltzustände und Tastendrücke. Ist der Filter auf den Inhalt gesetzt, lässt er nur Notify-Meldungen durch, die output (Schaltausgang) oder events (z. B. Tastendruck) enthalten. Zählerstände und Antworten laufen dann über 100000008, das Gegenstück mit umgekehrtem Filter. Ohne Filter kommen alle Meldungen hier an, dann muss 100000008 inaktiv sein.'
+    WHERE id=100000004 AND COALESCE(description,'')='';
+UPDATE api_mqtt_message_bus SET description='Bluetooth-Sensoren (Shelly BLU), die ein Shelly als BLE-Gateway mit eigenem Skript schon dekodiert weitergibt (Topic shelly/ble/gateway/<MAC>). Der Regex verlangt eine MAC-Adresse mit 17 Zeichen. Kein Filter auf den Inhalt. Das Plugin iot_plugin_shelly_ble_sensor wertet die Messwerte aus.'
+    WHERE id=100000005 AND COALESCE(description,'')='';
+UPDATE api_mqtt_message_bus SET description='X-Sense-Rauchmelder über die Basis SBS50 (Home-Assistant-MQTT). Der Regex lässt nur die Topics state und config von Geräten zu, deren Kennung mit SBS50 beginnt. Kein Filter auf den Inhalt. Meldet Rauch, Störung, Batterie, Lebensende und Funkverbindung.'
+    WHERE id=100000006 AND COALESCE(description,'')='';
+UPDATE api_mqtt_message_bus SET description='BTHome-Geräte (Shelly BLU) als Rohdaten, empfangen von einem Shelly mit BLE-Skript (Topic <Präfix>/events/ble): Temperatur, Feuchte, Fenster, Taster. Der Filter auf den Inhalt lässt alles durch außer Bewegungen, also keine Meldung, deren payload auf 2100 oder 2101 endet. Bewegungen laufen über 100000009, das Gegenstück mit umgekehrtem Filter. Beide nur zusammen ändern.'
+    WHERE id=100000007 AND COALESCE(description,'')='';
+UPDATE api_mqtt_message_bus SET description='Langsame Spur der Shellys (Topic <Shelly-ID>/events/rpc): Zählerstände, Status und Antworten. Der Filter auf den Inhalt lässt alles durch außer Notify-Meldungen mit output oder events, die laufen über 100000004, das Gegenstück mit umgekehrtem Filter. Beide nur zusammen einschalten und ändern.'
+    WHERE id=100000008 AND COALESCE(description,'')='';
+UPDATE api_mqtt_message_bus SET description='Schnelle Spur für Bewegungsmelder (BTHome, Topic <Präfix>/events/ble), damit das Licht nicht auf Messwerte wartet. Der Filter auf den Inhalt lässt nur Meldungen durch, deren payload auf 2101 (Bewegung) oder 2100 (keine Bewegung) endet, 21 ist die BTHome-Kennung für Bewegung. Alles andere läuft über 100000007, das Gegenstück mit umgekehrtem Filter. Beide nur zusammen ändern.'
+    WHERE id=100000009 AND COALESCE(description,'')='';
+
 
 /* Listviews */
 INSERT IGNORE INTO api_table_view (id,type_id,name,table_id,id_field_name,solution_id,fetch_xml) VALUES (
