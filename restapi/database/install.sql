@@ -1751,7 +1751,7 @@ INSERT IGNORE INTO api_mqtt_message_bus (id, topic, regex, alias, broker_id, sol
 INSERT IGNORE INTO api_mqtt_broker (id, name, host, is_enabled, solution_id) VALUES ('smarthome_ble', 'Smarthome Bluetooth (interner Mosquitto)', '', 0, 10000);
 INSERT IGNORE INTO api_mqtt_broker (id, name, host, is_enabled, solution_id) VALUES ('smarthome_sensor', 'Smarthome Sensoren (interner Mosquitto)', '', 0, 10000);
 INSERT IGNORE INTO api_mqtt_message_bus (id, topic, regex, payload_regex, alias, broker_id, is_enabled, solution_id)
-    VALUES (100000008, '+/events/rpc', '^shelly.*/events/rpc$', '^(?!.*"method":\\s*"Notify\\w*".*"(output|events)":)', 'iot_shelly_events/', 'smarthome_sensor', 0, 10000);
+    VALUES (100000008, '+/events/rpc', '^shelly.*/events/rpc$', '^(?!.*"method":\\s*"Notify\\w*".*"(output|events)":)(?!(?=.*"method":\\s*"NotifyStatus")(?=.*"counts":)(?!.*"(aenergy|total_act_energy|wifi|eth|sys|ver)":))', 'iot_shelly_events/', 'smarthome_sensor', 0, 10000);
 
 -- Smarthome: Bewegungsmelder (BTHome-Kennung 21, 01 = Bewegung, 00 = keine) und Tür-/Fensterkontakte (2d, 01 = offen,
 -- 00 = zu, danach 3f mit dem Drehwinkel) laufen in der schnellen Spur smarthome, 100000007 behält alle übrigen
@@ -1762,8 +1762,17 @@ INSERT IGNORE INTO api_mqtt_message_bus (id, topic, regex, payload_regex, alias,
 -- Leerer Filter oder Stand vom 30.12.2026 früh (nur Bewegung): auf den aktuellen Filter heben, eigene Filter bleiben
 UPDATE api_mqtt_message_bus SET payload_regex='"payload":\\s*"[0-9a-fA-F]*(210[01]|2[dD]0[01]3[fF][0-9a-fA-F]{4})"'
     WHERE id=100000009 AND payload_regex='"payload":\\s*"[0-9a-fA-F]*210[01]"';
-UPDATE api_mqtt_message_bus SET payload_regex='^(?!.*"payload":\\s*"[0-9a-fA-F]*(210[01]|2[dD]0[01]3[fF][0-9a-fA-F]{4})")'
-    WHERE id=100000007 AND COALESCE(payload_regex,'') IN ('','^(?!.*"payload":\\s*"[0-9a-fA-F]*210[01]")');
+UPDATE api_mqtt_message_bus SET payload_regex='^(?!.*"payload":\\s*"[0-9a-fA-F]*(210[01]"|2[dD]0[01]3[fF][0-9a-fA-F]{4}"|45[0-9a-fA-F]{4}45[0-9a-fA-F]{4}54))'
+    WHERE id=100000007 AND COALESCE(payload_regex,'') IN ('','^(?!.*"payload":\\s*"[0-9a-fA-F]*210[01]")',
+        '^(?!.*"payload":\\s*"[0-9a-fA-F]*(210[01]|2[dD]0[01]3[fF][0-9a-fA-F]{4})")');
+
+-- Smarthome: Meldungen, die niemand auswertet, gar nicht erst annehmen (docs/smarthome-datapoint-rule.md, 3.4):
+-- Bluetooth der Heizkörperthermostate (Shelly BLU TRV, 100000005 und oben 100000007) und reine Schaltzähler
+-- "counts" der Shellys (100000008). Eigene Filter bleiben. Alles wieder annehmen: Filter . statt leer eintragen.
+UPDATE api_mqtt_message_bus SET payload_regex='^(?!.*"temperature":\\s*\\[)'
+    WHERE id=100000005 AND COALESCE(payload_regex,'')='';
+UPDATE api_mqtt_message_bus SET payload_regex='^(?!.*"method":\\s*"Notify\\w*".*"(output|events)":)(?!(?=.*"method":\\s*"NotifyStatus")(?=.*"counts":)(?!.*"(aenergy|total_act_energy|wifi|eth|sys|ver)":))'
+    WHERE id=100000008 AND payload_regex='^(?!.*"method":\\s*"Notify\\w*".*"(output|events)":)';
 
 -- Smarthome: Shelly-Meldungen kommen vom internen Broker (docs/smarthome-datapoint-rule.md, 3.3)
 UPDATE api_mqtt_message_bus SET broker_id='smarthome' WHERE id IN (100000004,100000005);
@@ -1774,10 +1783,42 @@ UPDATE api_mqtt_message_bus SET description='Gilt für: Shellys mit Schaltausgan
 UPDATE api_mqtt_message_bus SET description='Gilt für: selbst gebaute dk9mbs-Sensorknoten. Lebenszeichen der Knoten (Pong). Kein Filter auf den Inhalt. Das Plugin iot_plugin_set_last_heard speichert, wann ein Knoten zuletzt gehört wurde, sowie seine Version und IP-Adresse.' WHERE id=100000002;
 UPDATE api_mqtt_message_bus SET description='Gilt für: selbst gebaute dk9mbs-Geräte. Statusmeldungen der Geräte. Kein Filter auf den Inhalt. Gehört zum alten Plugin iot_plugin_dk9mbs_sub_switsh_set, das nicht mehr registriert wird.' WHERE id=100000003;
 UPDATE api_mqtt_message_bus SET description='Gilt für: Shellys mit Schaltausgang (Relais, Steckdosen), Shellys mit Tastereingang (z. B. i4) und Govee-Lampen über Govee2Mqtt. Schnelle Spur (Topic shelly.../events/rpc) für Schaltzustände und Tastendrücke. Ist der Filter auf den Inhalt gesetzt, lässt er nur Notify-Meldungen durch, die output (Schaltausgang) oder events (z. B. Tastendruck) enthalten. Zählerstände und Antworten laufen dann über 100000008, das Gegenstück mit umgekehrtem Filter. Ohne Filter kommen alle Meldungen hier an, dann muss 100000008 inaktiv sein.' WHERE id=100000004;
-UPDATE api_mqtt_message_bus SET description='Gilt für: Shelly-BLU-Geräte (Bluetooth), deren Meldungen ein Shelly als BLE-Gateway mit eigenem Skript schon dekodiert weitergibt (Topic shelly/ble/gateway/<MAC>). Der Regex verlangt eine MAC-Adresse mit 17 Zeichen. Kein Filter auf den Inhalt. Das Plugin iot_plugin_shelly_ble_sensor wertet nur Temperatur und Feuchte aus, also Thermometer (H&T). Bewegungsmelder und Tür-/Fensterkontakte kommen hier auch an, geschaltet wird aber über 100000009.' WHERE id=100000005;
+UPDATE api_mqtt_message_bus SET description='Gilt für: Shelly-BLU-Geräte (Bluetooth), deren Meldungen ein Shelly als BLE-Gateway mit eigenem Skript schon dekodiert weitergibt (Topic shelly/ble/gateway/<MAC>). Der Regex verlangt eine MAC-Adresse mit 17 Zeichen.
+
+AUSGESCHLOSSEN durch den Filter auf den Inhalt: Heizkörperthermostate (Shelly BLU TRV).
+- Woran erkannt: temperature ist eine Liste mit zwei Werten, z. B. "temperature": [20, 21.5]. Thermometer senden nur einen Wert, z. B. "temperature": 20.7.
+- Was dadurch fehlt: Batterie und die beiden Temperaturen des Thermostats aus dieser Bluetooth-Meldung.
+- Warum: Den Geräten ist hier kein Sensor zugeordnet, jede Meldung erzeugte nur den Eintrag Sensor not routed in iot_log. Soll- und Isttemperatur sowie Batterie der Thermostate kommen über einen anderen Weg in die Sensoren TRV_... (Namespace shelly.blutrv).
+
+DURCHGELASSEN: alle anderen Geräte, also Thermometer (H&T), Bewegungsmelder und Tür-/Fensterkontakte. Das Plugin iot_plugin_shelly_ble_sensor wertet davon nur Temperatur und Feuchte aus, geschaltet wird über 100000009.
+
+Thermostate wieder annehmen: Filter auf einen Punkt (.) setzen, auch bei 100000007 anpassen, danach msgservice neu starten. Ein leerer Filter wird beim nächsten Einspielen wieder gesetzt.' WHERE id=100000005;
 UPDATE api_mqtt_message_bus SET description='Gilt für: X-Sense-Rauchmelder an der Basis SBS50 (Home-Assistant-MQTT). Der Regex lässt nur die Topics state und config von Geräten zu, deren Kennung mit SBS50 beginnt. Kein Filter auf den Inhalt. Meldet Rauch, Störung, Batterie, Lebensende und Funkverbindung.' WHERE id=100000006;
-UPDATE api_mqtt_message_bus SET description='Gilt für: Shelly-BLU-Geräte (Bluetooth, BTHome), bei denen es nicht eilt: Thermometer (H&T), Heizkörperthermostate (TRV) und Taster. Langsame Spur für Rohdaten, empfangen von einem Shelly mit BLE-Skript (Topic <Präfix>/events/ble). Der Filter auf den Inhalt lässt alles durch außer Bewegungsmeldern (payload endet auf 2100 oder 2101) und Tür-/Fensterkontakten (payload endet auf 2d00 oder 2d01 und danach 3f mit vier Zeichen Drehwinkel). Die laufen über 100000009, das Gegenstück mit umgekehrtem Filter. Beide nur zusammen ändern.' WHERE id=100000007;
-UPDATE api_mqtt_message_bus SET description='Gilt für: alle Shellys, vor allem mit Energiemessung, und Govee-Lampen über Govee2Mqtt. Langsame Spur (Topic shelly.../events/rpc) für Zählerstände, Status und Antworten. Der Filter auf den Inhalt lässt alles durch außer Notify-Meldungen mit output oder events, die laufen über 100000004, das Gegenstück mit umgekehrtem Filter. Beide nur zusammen einschalten und ändern.' WHERE id=100000008;
+UPDATE api_mqtt_message_bus SET description='Gilt für: Shelly-BLU-Geräte (Bluetooth, BTHome), bei denen es nicht eilt: Thermometer (H&T) und Taster. Langsame Spur für Rohdaten, empfangen von einem Shelly mit BLE-Skript (Topic <Präfix>/events/ble). payload ist hexadezimal.
+
+AUSGESCHLOSSEN durch den Filter auf den Inhalt sind drei Arten von Meldungen:
+1. Heizkörperthermostate (Shelly BLU TRV), GANZ VERWORFEN, sie laufen auch über keinen anderen Eintrag.
+- Woran erkannt: payload enthält zwei Temperaturen direkt hintereinander und danach die Kennung 54, also 45 mit vier Zeichen, 45 mit vier Zeichen, 54. Beispiel: 44002a0164 45be00 45e900 540134.
+- Was dadurch fehlt: Batterie und die beiden Temperaturen des Thermostats aus dieser Bluetooth-Meldung.
+- Warum: Den Geräten ist kein Sensor zugeordnet, die Werte wurden bisher verworfen, waren aber der größte Teil aller Bluetooth-Meldungen. Soll- und Isttemperatur sowie Batterie kommen über einen anderen Weg in die Sensoren TRV_... (Namespace shelly.blutrv).
+2. Bewegungsmelder, laufen über 100000009. Woran erkannt: payload endet auf 2100 oder 2101.
+3. Tür-/Fensterkontakte, laufen über 100000009. Woran erkannt: payload endet auf 2d00 oder 2d01 und danach 3f mit vier Zeichen Drehwinkel.
+
+DURCHGELASSEN: alles andere, also Thermometer (Temperatur, Feuchte, Batterie) und Taster.
+
+Die Teile 2 und 3 sind das Gegenstück zum Filter von 100000009, beide nur zusammen ändern. Thermostate wieder annehmen: den Teil mit 45 und 54 aus dem Filter entfernen, danach msgservice neu starten.' WHERE id=100000007;
+UPDATE api_mqtt_message_bus SET description='Gilt für: alle Shellys, vor allem mit Energiemessung, und Govee-Lampen über Govee2Mqtt. Langsame Spur (Topic shelly.../events/rpc) für Zählerstände, Status und Antworten.
+
+AUSGESCHLOSSEN durch den Filter auf den Inhalt sind zwei Arten von Meldungen:
+1. Reine Schaltzähler der Shellys, GANZ VERWORFEN, sie laufen auch über keinen anderen Eintrag.
+- Woran erkannt: method ist NotifyStatus und die Meldung enthält counts, aber keinen Zählerstand (aenergy, total_act_energy) und keine Angaben zu wifi, eth, sys oder ver. Beispiel: "switch:0": {"counts": {"on_time": 216061, "switch_on": 300}}.
+- Was dadurch fehlt: Einschaltdauer (on_time) und Zahl der Schaltvorgänge (switch_on) je Ausgang.
+- Warum: Kein Plugin wertet diese Werte aus, sie kommen aber zu jeder vollen Minute von vielen Ausgängen gleichzeitig.
+2. Schaltzustände und Tastendrücke, laufen über 100000004. Woran erkannt: Notify-Meldung mit output oder events.
+
+DURCHGELASSEN: alles andere, also alle Zählerstände (kWh), Leistung, WLAN- und Gerätestatus sowie Antworten auf Befehle. Auch eine Meldung, die counts zusammen mit einem Zählerstand enthält, kommt durch.
+
+Teil 2 ist das Gegenstück zum Filter von 100000004, beide nur zusammen einschalten und ändern. Schaltzähler wieder annehmen: den Teil mit counts aus dem Filter entfernen, danach msgservice neu starten.' WHERE id=100000008;
 UPDATE api_mqtt_message_bus SET description='Gilt für: Bewegungsmelder (Shelly BLU Motion) und Tür-/Fensterkontakte (Shelly BLU Door/Window), Bluetooth mit BTHome. Schnelle Spur (Topic <Präfix>/events/ble), damit das Licht nicht auf Messwerte wartet. Der Filter auf den Inhalt lässt nur Meldungen durch, deren payload so endet: 2101 (Bewegung) oder 2100 (keine Bewegung) beim Bewegungsmelder, 2d01 (offen) oder 2d00 (zu) und danach 3f mit vier Zeichen Drehwinkel beim Tür-/Fensterkontakt. 21 und 2d sind die BTHome-Kennungen für Bewegung und Fenster. Alles andere läuft über 100000007, das Gegenstück mit umgekehrtem Filter. Beide nur zusammen ändern.' WHERE id=100000009;
 
 
