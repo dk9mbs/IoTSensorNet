@@ -16,6 +16,21 @@ def _validate(params):
 
     return True
 
+# Without a wifi connection (Shelly Pro on ethernet, or wifi just lost) the wifi
+# status has no rssi and no address. On ethernet the address comes from eth,
+# without any address the stored values stay as they are.
+def _set_network(device, wlan, eth):
+    if wlan.get('sta_ip'):
+        device.address.value=wlan['sta_ip']
+        if wlan.get('rssi') is not None:
+            device.network_rssi.value=wlan['rssi']
+        if wlan.get('ssid') is not None:
+            device.network_ssid.value=wlan['ssid']
+    elif eth and eth.get('ip'):
+        device.address.value=eth['ip']
+        device.network_rssi.value=0
+        device.network_ssid.value=""
+
 def execute(context, plugin_context, params, api):
     if not _validate(params):
         api.log.warning(f"Missings params {params}")
@@ -81,8 +96,6 @@ def execute(context, plugin_context, params, api):
         device.version.value=version
 
     if wlan!=None:
-        device.address.value=wlan['sta_ip']
-        device.network_rssi.value=wlan['rssi']
-        device.network_ssid.value=wlan['ssid']
+        _set_network(device, wlan, shelly_params.get('eth'))
 
     api.db.update(device)
