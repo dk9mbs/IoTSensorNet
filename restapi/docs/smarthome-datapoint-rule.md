@@ -136,8 +136,8 @@ Die Basis meldet jeden Rauchmelder (Modell XS01-M, im Haus 12 Stück) mit fünf 
 
 | Profil | Einträge im Message-Bus |
 |---|---|
-| `smarthome` | 100000004 mit `payload_regex` (Schalten, Tastendrücke), 100000005, 100000009 mit `payload_regex` (BTHome: Bewegungsmelder) |
-| `smarthome_ble` | 100000007 mit `payload_regex` (BTHome: alles außer Bewegung, z. B. Fenster, Wall Switch) |
+| `smarthome` | 100000004 mit `payload_regex` (Schalten, Tastendrücke), 100000005, 100000009 mit `payload_regex` (BTHome: Bewegungsmelder, Tür-/Fensterkontakte) |
+| `smarthome_ble` | 100000007 mit `payload_regex` (BTHome: alles andere, z. B. Thermometer, Heizkörperthermostate, Wall Switch) |
 | `smarthome_sensor` | 100000006 (X-Sense), 100000008 (Shelly: Zählerstände und Antworten) |
 
 Voraussetzung ist eine restapi mit dem Feld `payload_regex`. Das `install.sql` legt die Profile `smarthome_ble` und `smarthome_sensor` sowie den Eintrag 100000008 inaktiv an; 100000007 bleibt zunächst auf `smarthome`. Solange sie nicht eingeschaltet sind, bleibt alles wie bisher. **Einschalten:**
@@ -164,7 +164,7 @@ UPDATE api_mqtt_message_bus SET broker_id='smarthome_ble' WHERE id=100000007
     AND EXISTS (SELECT 1 FROM api_mqtt_broker WHERE id='smarthome_ble' AND is_enabled=-1 AND host<>'');
 ```
 
-**Bewegungsmelder in der schnellen Spur (30.12.2026):** `+/events/ble` hat zwei Einträge mit gegensätzlichen Filtern, jede Meldung läuft genau einmal. 100000009 nimmt nur Meldungen, deren Payload auf `2100` oder `2101` endet (BTHome-Kennung `21` = Bewegung), 100000007 alle übrigen. So wartet das Licht nicht auf Messwerte, auch wenn 100000007 auf `smarthome_ble` oder `smarthome_sensor` liegt. Das `install.sql` legt beides an und setzt den Filter bei 100000007 nur, wenn dort noch keiner steht. **Zurücknehmen:** bei 100000009 die `broker_id` auf das Profil von 100000007 setzen, nicht den Eintrag abschalten, sonst gehen die Bewegungen verloren. Danach `msgservice` neu starten.
+**Bewegungsmelder und Tür-/Fensterkontakte in der schnellen Spur (30.12.2026):** `+/events/ble` hat zwei Einträge mit gegensätzlichen Filtern, jede Meldung läuft genau einmal. 100000009 nimmt nur Meldungen, deren Payload auf `2100` oder `2101` endet (BTHome-Kennung `21` = Bewegung) oder auf `2d00` oder `2d01` und danach `3f` mit vier Zeichen (`2d` = Fenster, `3f` = Drehwinkel), 100000007 alle übrigen. So wartet das Licht nicht auf Messwerte, auch wenn 100000007 auf `smarthome_ble` oder `smarthome_sensor` liegt. Das `install.sql` legt beides an und ersetzt die Filter nur, wenn sie leer sind oder dem früheren Stand (nur Bewegung) entsprechen. Die Beschreibung („Beschreibung KI“) der Einträge überschreibt es bei jedem Einspielen. **Zurücknehmen:** bei 100000009 die `broker_id` auf das Profil von 100000007 setzen, nicht den Eintrag abschalten, sonst gehen diese Meldungen verloren. Danach `msgservice` neu starten.
 
 Im UI eingetragen steht in den Ausdrücken nur ein Backslash (`\s`, `\w`), der doppelte gehört zur SQL-Schreibweise.
 
