@@ -208,7 +208,8 @@
     $('rooms').hidden = selected === 'log';
     $('log').hidden = selected !== 'log';
     $('rooms').replaceChildren(...shown.filter((s) => selected === null || matches(s, selected)).map((s) => s.card));
-    if (focused) { const again = $('rooms').querySelector(`[data-id="${focused}"]`); if (again) again.focus(); }
+    // Without preventScroll the browser scrolls back to the switch on every message
+    if (focused) { const again = $('rooms').querySelector(`[data-id="${focused}"]`); if (again) again.focus({ preventScroll: true }); }
 
     renderRoomBar(shown.map((s) => s.room), selected);
   };
