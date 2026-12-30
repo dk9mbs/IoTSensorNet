@@ -164,7 +164,7 @@ UPDATE api_mqtt_message_bus SET broker_id='smarthome_ble' WHERE id=100000007
     AND EXISTS (SELECT 1 FROM api_mqtt_broker WHERE id='smarthome_ble' AND is_enabled=-1 AND host<>'');
 ```
 
-**Bewegungsmelder und Tür-/Fensterkontakte in der schnellen Spur (30.12.2026):** `+/events/ble` hat zwei Einträge mit gegensätzlichen Filtern, jede Meldung läuft genau einmal. 100000009 nimmt nur Meldungen, deren Payload auf `2100` oder `2101` endet (BTHome-Kennung `21` = Bewegung) oder auf `2d00` oder `2d01` und danach `3f` mit vier Zeichen (`2d` = Fenster, `3f` = Drehwinkel), 100000007 alle übrigen (außer Heizkörperthermostaten, siehe unten). So wartet das Licht nicht auf Messwerte, auch wenn 100000007 auf `smarthome_ble` oder `smarthome_sensor` liegt. Das `install.sql` legt beides an und ersetzt die Filter nur, wenn sie leer sind oder dem früheren Stand entsprechen. Die Beschreibung („Beschreibung KI“) der Einträge überschreibt es bei jedem Einspielen. **Zurücknehmen:** bei 100000009 die `broker_id` auf das Profil von 100000007 setzen, nicht den Eintrag abschalten, sonst gehen diese Meldungen verloren. Danach `msgservice` neu starten.
+**Bewegungsmelder und Tür-/Fensterkontakte in der schnellen Spur (30.12.2026):** `+/events/ble` hat zwei Einträge mit gegensätzlichen Filtern, jede Meldung läuft genau einmal. 100000009 nimmt nur Meldungen, deren Payload auf `2100` oder `2101` endet (BTHome-Kennung `21` = Bewegung) oder auf `2d00` oder `2d01` und danach `3f` mit vier Zeichen (`2d` = Fenster, `3f` = Drehwinkel), 100000007 alle übrigen (außer Heizkörperthermostaten, siehe unten). So wartet das Licht nicht auf Messwerte, auch wenn 100000007 auf `smarthome_ble` oder `smarthome_sensor` liegt. Das `install.sql` legt beides an. **Zurücknehmen:** bei 100000009 die `broker_id` auf das Profil von 100000007 setzen, nicht den Eintrag abschalten, sonst gehen diese Meldungen verloren. Danach `msgservice` neu starten.
 
 **Meldungen, die niemand auswertet (30.12.2026):** Sie werden vor dem ersten Datenbankzugriff verworfen und laufen über keinen anderen Eintrag:
 
@@ -174,7 +174,9 @@ UPDATE api_mqtt_message_bus SET broker_id='smarthome_ble' WHERE id=100000007
 | 100000007 | Heizkörperthermostate (Shelly BLU TRV) | Payload mit `45…45…54` (zwei Temperaturen, dann `54`) | wie oben |
 | 100000008 | reine Schaltzähler | `NotifyStatus` mit `counts` (`on_time`, `switch_on`), ohne `aenergy`, `total_act_energy`, `wifi`, `eth`, `sys`, `ver` | kein Plugin wertet sie aus |
 
-Zählerstände (kWh) laufen alle weiter durch. Das `install.sql` setzt diese Filter nur bei leerem oder früherem mitgelieferten Filter. **Zurücknehmen:** den Teil aus dem Filter entfernen, bei 100000005 einen Punkt (`.`) statt eines leeren Filters eintragen, danach `msgservice` neu starten. Einzelheiten stehen in der „Beschreibung KI“ der Einträge.
+Zählerstände (kWh) laufen alle weiter durch. **Zurücknehmen:** den Teil im `install.sql` aus dem Filter entfernen, danach `msgservice` neu starten. Einzelheiten stehen in der „Beschreibung KI“ der Einträge.
+
+**Pflege der Einträge:** Geändert wird grundsätzlich im `install.sql`. Jedes Einspielen setzt bei den Einträgen der Lösung IoTSensorNet (`solution_id=10000`) die „Beschreibung KI“, die Filter von 100000005 und 100000007 bis 100000009 sowie bei 100000004 und 100000005 die `broker_id` neu. Ein Eintrag mit der Lösung `customizing` bleibt unverändert, bekommt dann aber auch keine Verbesserungen mehr. Die Paare 100000004/100000008 und 100000007/100000009 deshalb immer zusammen umstellen.
 
 Im UI eingetragen steht in den Ausdrücken nur ein Backslash (`\s`, `\w`), der doppelte gehört zur SQL-Schreibweise.
 
