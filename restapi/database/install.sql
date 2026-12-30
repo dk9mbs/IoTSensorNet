@@ -1775,7 +1775,11 @@ UPDATE api_mqtt_message_bus SET payload_regex='^(?!.*"method":\\s*"Notify\\w*".*
     WHERE id=100000008 AND solution_id=10000;
 
 -- Smarthome: Shelly-Meldungen kommen vom internen Broker (docs/smarthome-datapoint-rule.md, 3.3)
-UPDATE api_mqtt_message_bus SET broker_id='smarthome' WHERE id IN (100000004,100000005) AND solution_id=10000;
+UPDATE api_mqtt_message_bus SET broker_id='smarthome' WHERE id=100000004 AND solution_id=10000;
+-- Thermometer (BLE-Gateway) in die langsame Spur: ein Messwert belegt die Spur mehrere Sekunden, Tastendrücke mussten
+-- darauf warten (3.4). Ist das Profil smarthome_sensor nicht eingerichtet, bleibt der Eintrag auf smarthome.
+UPDATE api_mqtt_message_bus SET broker_id=IF(EXISTS(SELECT 1 FROM api_mqtt_broker WHERE id='smarthome_sensor' AND is_enabled=-1 AND host<>''), 'smarthome_sensor', 'smarthome')
+    WHERE id=100000005 AND solution_id=10000;
 
 -- Beschreibung KI: für welche Geräte ein Eintrag gilt und was er filtert. Wird bei jedem Einspielen überschrieben,
 -- außer bei Einträgen der Lösung customizing. Änderungen deshalb hier machen. Braucht eine restapi mit dem Feld description.
@@ -1783,7 +1787,7 @@ UPDATE api_mqtt_message_bus SET description='Gilt für: Shellys mit Schaltausgan
 UPDATE api_mqtt_message_bus SET description='Gilt für: selbst gebaute dk9mbs-Sensorknoten. Lebenszeichen der Knoten (Pong). Kein Filter auf den Inhalt. Das Plugin iot_plugin_set_last_heard speichert, wann ein Knoten zuletzt gehört wurde, sowie seine Version und IP-Adresse.' WHERE id=100000002 AND solution_id=10000;
 UPDATE api_mqtt_message_bus SET description='Gilt für: selbst gebaute dk9mbs-Geräte. Statusmeldungen der Geräte. Kein Filter auf den Inhalt. Gehört zum alten Plugin iot_plugin_dk9mbs_sub_switsh_set, das nicht mehr registriert wird.' WHERE id=100000003 AND solution_id=10000;
 UPDATE api_mqtt_message_bus SET description='Gilt für: Shellys mit Schaltausgang (Relais, Steckdosen), Shellys mit Tastereingang (z. B. i4) und Govee-Lampen über Govee2Mqtt. Schnelle Spur (Topic shelly.../events/rpc) für Schaltzustände und Tastendrücke. Ist der Filter auf den Inhalt gesetzt, lässt er nur Notify-Meldungen durch, die output (Schaltausgang) oder events (z. B. Tastendruck) enthalten. Zählerstände und Antworten laufen dann über 100000008, das Gegenstück mit umgekehrtem Filter. Ohne Filter kommen alle Meldungen hier an, dann muss 100000008 inaktiv sein.' WHERE id=100000004 AND solution_id=10000;
-UPDATE api_mqtt_message_bus SET description='Gilt für: Shelly-BLU-Geräte (Bluetooth), deren Meldungen ein Shelly als BLE-Gateway mit eigenem Skript schon dekodiert weitergibt (Topic shelly/ble/gateway/<MAC>). Der Regex verlangt eine MAC-Adresse mit 17 Zeichen.
+UPDATE api_mqtt_message_bus SET description='Gilt für: Shelly-BLU-Geräte (Bluetooth), deren Meldungen ein Shelly als BLE-Gateway mit eigenem Skript schon dekodiert weitergibt (Topic shelly/ble/gateway/<MAC>). Langsame Spur, wenn das Profil smarthome_sensor eingerichtet ist: Messwerte dürfen warten, Tastendrücke nicht. Der Regex verlangt eine MAC-Adresse mit 17 Zeichen.
 
 AUSGESCHLOSSEN durch den Filter auf den Inhalt: Heizkörperthermostate (Shelly BLU TRV).
 - Woran erkannt: temperature ist eine Liste mit zwei Werten, z. B. "temperature": [20, 21.5]. Thermometer senden nur einen Wert, z. B. "temperature": 20.7.

@@ -83,12 +83,14 @@ Einträge in `api_mqtt_message_bus`:
 |---|---|---|---|
 | 100000001 | `+/rpc` | `iot_shelly/` | auf der Heim-Instanz von Hand abschalten, gehört nur zum alten `iot_plugin_shelly_sub_switsh_set` |
 | 100000004 | `+/events/rpc` | `iot_shelly_events/` | `install.sql`: `broker_id=smarthome` |
-| 100000005 | `shelly/ble/gateway/+` | `iot_shelly_ble_events/` | `install.sql`: `broker_id=smarthome` |
+| 100000005 | `shelly/ble/gateway/+` | `iot_shelly_ble_events/` | `install.sql`: `broker_id=smarthome_sensor`, wenn dieses Profil ausgefüllt und aktiv ist, sonst `smarthome` (3.4) |
 
 Das `install.sql` der Lösung setzt das Profil bei jedem Lauf:
 
 ```sql
-UPDATE api_mqtt_message_bus SET broker_id='smarthome' WHERE id IN (100000004,100000005);
+UPDATE api_mqtt_message_bus SET broker_id='smarthome' WHERE id=100000004 AND solution_id=10000;
+UPDATE api_mqtt_message_bus SET broker_id=IF(EXISTS(SELECT 1 FROM api_mqtt_broker WHERE id='smarthome_sensor' AND is_enabled=-1 AND host<>''), 'smarthome_sensor', 'smarthome')
+    WHERE id=100000005 AND solution_id=10000;
 ```
 
 Das gilt für jede Instanz, auf der die Lösung installiert ist. Dort empfängt `msgservice` die Shelly-Meldungen erst, wenn das Profil `smarthome` ausgefüllt und aktiv ist. Die Einträge für dk9mbs-Geräte werden auf der Heim-Instanz von Hand abgeschaltet.
@@ -136,9 +138,9 @@ Die Basis meldet jeden Rauchmelder (Modell XS01-M, im Haus 12 Stück) mit fünf 
 
 | Profil | Einträge im Message-Bus |
 |---|---|
-| `smarthome` | 100000004 mit `payload_regex` (Schalten, Tastendrücke), 100000005, 100000009 mit `payload_regex` (BTHome: Bewegungsmelder, Tür-/Fensterkontakte) |
+| `smarthome` | 100000004 mit `payload_regex` (Schalten, Tastendrücke), 100000009 mit `payload_regex` (BTHome: Bewegungsmelder, Tür-/Fensterkontakte) |
 | `smarthome_ble` | 100000007 mit `payload_regex` (BTHome: alles andere außer Heizkörperthermostaten, z. B. Thermometer, Wall Switch) |
-| `smarthome_sensor` | 100000006 (X-Sense), 100000008 mit `payload_regex` (Shelly: Zählerstände und Antworten, ohne reine Schaltzähler) |
+| `smarthome_sensor` | 100000005 (Thermometer über das BLE-Gateway), 100000006 (X-Sense), 100000008 mit `payload_regex` (Shelly: Zählerstände und Antworten, ohne reine Schaltzähler) |
 
 Voraussetzung ist eine restapi mit dem Feld `payload_regex`. Das `install.sql` legt die Profile `smarthome_ble` und `smarthome_sensor` sowie den Eintrag 100000008 inaktiv an; 100000007 bleibt zunächst auf `smarthome`. Solange sie nicht eingeschaltet sind, bleibt alles wie bisher. **Einschalten:**
 
@@ -165,6 +167,8 @@ UPDATE api_mqtt_message_bus SET broker_id='smarthome_ble' WHERE id=100000007
 ```
 
 **Bewegungsmelder und Tür-/Fensterkontakte in der schnellen Spur (30.12.2026):** `+/events/ble` hat zwei Einträge mit gegensätzlichen Filtern, jede Meldung läuft genau einmal. 100000009 nimmt nur Meldungen, deren Payload auf `2100` oder `2101` endet (BTHome-Kennung `21` = Bewegung) oder auf `2d00` oder `2d01` und danach `3f` mit vier Zeichen (`2d` = Fenster, `3f` = Drehwinkel), 100000007 alle übrigen (außer Heizkörperthermostaten, siehe unten). So wartet das Licht nicht auf Messwerte, auch wenn 100000007 auf `smarthome_ble` oder `smarthome_sensor` liegt. Das `install.sql` legt beides an. **Zurücknehmen:** bei 100000009 die `broker_id` auf das Profil von 100000007 setzen, nicht den Eintrag abschalten, sonst gehen diese Meldungen verloren. Danach `msgservice` neu starten.
+
+**Thermometer in der langsamen Spur (30.12.2026):** 100000005 lief vorher auf `smarthome`. Zu jedem Messwert werden auch Taupunkt und absolute Feuchte gespeichert, das belegte die Spur meist 2 bis 3, in einem Fall 13 Sekunden. Ein Tastendruck, der in dieser Zeit kam, musste warten. Geschaltet wird über 100000005 nichts. Das `install.sql` legt den Eintrag deshalb auf `smarthome_sensor`, sobald dieses Profil ausgefüllt und aktiv ist. Danach `msgservice` neu starten.
 
 **Meldungen, die niemand auswertet (30.12.2026):** Sie werden vor dem ersten Datenbankzugriff verworfen und laufen über keinen anderen Eintrag:
 
