@@ -1753,6 +1753,14 @@ INSERT IGNORE INTO api_mqtt_broker (id, name, host, is_enabled, solution_id) VAL
 INSERT IGNORE INTO api_mqtt_message_bus (id, topic, regex, payload_regex, alias, broker_id, is_enabled, solution_id)
     VALUES (100000008, '+/events/rpc', '^shelly.*/events/rpc$', '^(?!.*"method":\\s*"Notify\\w*".*"(output|events)":)', 'iot_shelly_events/', 'smarthome_sensor', 0, 10000);
 
+-- Smarthome: Bewegungsmelder (BTHome-Kennung 21, 01 = Bewegung, 00 = keine) laufen in der schnellen Spur smarthome,
+-- 100000007 behält alle übrigen Bluetooth-Meldungen (docs/smarthome-datapoint-rule.md, 3.4). Beide Filter gehören zusammen:
+-- ohne den bei 100000007 liefen Bewegungen doppelt, ohne 100000009 gingen sie verloren.
+INSERT IGNORE INTO api_mqtt_message_bus (id, topic, regex, payload_regex, alias, broker_id, solution_id)
+    VALUES (100000009, '+/events/ble', '^[^/]+/events/ble$', '"payload":\\s*"[0-9a-fA-F]*210[01]"', 'iot_shelly_bthome/', 'smarthome', 10000);
+UPDATE api_mqtt_message_bus SET payload_regex='^(?!.*"payload":\\s*"[0-9a-fA-F]*210[01]")'
+    WHERE id=100000007 AND COALESCE(payload_regex,'')='';
+
 -- Smarthome: Shelly-Meldungen kommen vom internen Broker (docs/smarthome-datapoint-rule.md, 3.3)
 UPDATE api_mqtt_message_bus SET broker_id='smarthome' WHERE id IN (100000004,100000005);
 
