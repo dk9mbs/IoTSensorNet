@@ -138,8 +138,8 @@ Die Basis meldet jeden Rauchmelder (Modell XS01-M, im Haus 12 Stück) mit fünf 
 
 | Profil | Einträge im Message-Bus |
 |---|---|
-| `smarthome` | 100000004 mit `payload_regex` (Schalten, Tastendrücke), 100000009 mit `payload_regex` (BTHome: Bewegungsmelder, Tür-/Fensterkontakte) |
-| `smarthome_ble` | 100000007 mit `payload_regex` (BTHome: alles andere außer Heizkörperthermostaten, z. B. Thermometer, Wall Switch) |
+| `smarthome` | 100000004 mit `payload_regex` (Schalten, Tastendrücke), 100000009 mit `payload_regex` (BTHome: Bewegungsmelder, Tür-/Fensterkontakte, Taster) |
+| `smarthome_ble` | 100000007 mit `payload_regex` (BTHome: alles andere außer Heizkörperthermostaten, z. B. Thermometer) |
 | `smarthome_sensor` | 100000005 (Thermometer über das BLE-Gateway), 100000006 (X-Sense), 100000008 mit `payload_regex` (Shelly: Zählerstände und Antworten, ohne reine Schaltzähler) |
 
 Voraussetzung ist eine restapi mit dem Feld `payload_regex`. Das `install.sql` legt die Profile `smarthome_ble` und `smarthome_sensor` sowie den Eintrag 100000008 inaktiv an; 100000007 bleibt zunächst auf `smarthome`. Solange sie nicht eingeschaltet sind, bleibt alles wie bisher. **Einschalten:**
@@ -167,6 +167,8 @@ UPDATE api_mqtt_message_bus SET broker_id='smarthome_ble' WHERE id=100000007
 ```
 
 **Bewegungsmelder und Tür-/Fensterkontakte in der schnellen Spur (30.12.2026):** `+/events/ble` hat zwei Einträge mit gegensätzlichen Filtern, jede Meldung läuft genau einmal. 100000009 nimmt nur Meldungen, deren Payload auf `2100` oder `2101` endet (BTHome-Kennung `21` = Bewegung) oder auf `2d00` oder `2d01` und danach `3f` mit vier Zeichen (`2d` = Fenster, `3f` = Drehwinkel), 100000007 alle übrigen (außer Heizkörperthermostaten, siehe unten). So wartet das Licht nicht auf Messwerte, auch wenn 100000007 auf `smarthome_ble` oder `smarthome_sensor` liegt. Das `install.sql` legt beides an. **Zurücknehmen:** bei 100000009 die `broker_id` auf das Profil von 100000007 setzen, nicht den Eintrag abschalten, sonst gehen diese Meldungen verloren. Danach `msgservice` neu starten.
+
+**Bluetooth-Taster in der schnellen Spur (30.12.2026):** 100000009 nimmt auch Taster wie den BLU Wall Switch 4. Erkannt werden sie am ganzen Aufbau der Payload: `44` oder `40`, `00` mit der laufenden Nummer, optional `01` mit der Batterie, danach nur noch Tasten (`3a` mit dem Ereignis), z. B. `4400aa01643a013a003a003a00`. Nur nach `3a` zu suchen reicht nicht, die Zeichen können auch in einer Temperatur stehen (5,8 °C = `453a00`). 100000007 schließt dieselben Meldungen aus, `test/test_message_bus_filter.py` prüft beide Filter gegeneinander.
 
 **Thermometer in der langsamen Spur (30.12.2026):** 100000005 lief vorher auf `smarthome`. Zu jedem Messwert werden auch Taupunkt und absolute Feuchte gespeichert, das belegte die Spur meist 2 bis 3, in einem Fall 13 Sekunden. Ein Tastendruck, der in dieser Zeit kam, musste warten. Geschaltet wird über 100000005 nichts. Das `install.sql` legt den Eintrag deshalb auf `smarthome_sensor`, sobald dieses Profil ausgefüllt und aktiv ist. Danach `msgservice` neu starten.
 
