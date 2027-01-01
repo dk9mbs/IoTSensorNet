@@ -696,6 +696,10 @@ CREATE TABLE IF NOT EXISTS iot_notification(
     CONSTRAINT `foreign_reference_iot_notification_status_id` FOREIGN KEY(status_id) REFERENCES iot_notification_status(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+/* Record meta type of the core (api_record_meta): agent configuration, e.g. the origin of an api_notification (restapi docs/notification.md) */
+INSERT IGNORE INTO api_record_meta_type(id, name, description)
+    VALUES (100000001, 'Agent Config', 'Agent-Konfiguration (iot_agent_config.id) in value_int, z. B. der Agent, der eine Benachrichtigung (api_notification) eingestellt hat.');
+
 /* Energy counters of the Shellys (docs/energy-counter.md): one row per counter, overwritten by every message */
 CREATE TABLE IF NOT EXISTS iot_energy_counter(
     id int NOT NULL AUTO_INCREMENT,
